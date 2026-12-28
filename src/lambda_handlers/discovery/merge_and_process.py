@@ -55,7 +55,7 @@ def get_zwiftpower_credentials() -> tuple[str, str]:
     return secret.get("username", ""), secret.get("password", "")
 
 
-def load_riders_from_s3(bucket: str, key: str = "config/riders.json") -> RiderRegistry:
+def load_riders_from_s3(bucket: str, key: str) -> RiderRegistry:
     """Load rider registry from S3."""
     try:
         response = _get_s3_client().get_object(Bucket=bucket, Key=key)
@@ -73,7 +73,7 @@ def save_results_to_s3(
     stage: str,
     group: str,
     results: list,
-    tour_id: str = "tdz-2026",
+    tour_id: str,
 ):
     """Save stage results to S3."""
     key = f"results/{tour_id}/stage_{stage}_group_{group}.json"
@@ -171,7 +171,9 @@ def handler(event, context):  # noqa: ARG001
 
         # 2. Process each stage with updated event store
         tour_config = get_tour_config()
-        rider_registry = load_riders_from_s3(bucket)
+        rider_registry = load_riders_from_s3(
+            bucket, f"{tour_config.config_prefix}/riders.json"
+        )
         username, password = get_zwiftpower_credentials()
 
         # Build event_names dict from fetched events
@@ -263,7 +265,7 @@ def handler(event, context):  # noqa: ARG001
                         event_timestamps,
                         event_names,
                         category_filter,
-                        expected_route=stage_route,
+                        course=current_stage.primary_course,
                     )
 
                 if not race_results:

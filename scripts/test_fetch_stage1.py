@@ -336,7 +336,7 @@ def test_zwiftpower_oauth():
         # Load KWCC rider IDs from CSV
         from src.config import load_riders_from_csv
 
-        riders_csv = PROJECT_ROOT / "KW TDZ sign on 2026 - Sheet1.csv"
+        riders_csv = PROJECT_ROOT / "KW TDZ sign on 2027 - Sheet1.csv"
         if riders_csv.exists():
             rider_registry = load_riders_from_csv(riders_csv)
             kwcc_ids = {r.zwiftpower_id for r in rider_registry.riders}

@@ -1,10 +1,21 @@
 """Tests for GC standings calculation."""
 
+import pytest
+
 from src.models.result import StageResult
 from src.processor.gc_standings import (
     build_tour_standings,
     calculate_gc_standings,
 )
+
+
+@pytest.fixture(autouse=True)
+def fixed_stage_order(monkeypatch):
+    """Use one stage order here, whatever this year's tour looks like."""
+    monkeypatch.setattr(
+        "src.processor.gc_standings.STAGE_ORDER",
+        ["1", "2", "3.1", "3.2", "4", "5", "6"],
+    )
 
 
 def create_stage_result(

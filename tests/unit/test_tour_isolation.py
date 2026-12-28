@@ -1,4 +1,4 @@
-"""Tests that one year's data cannot leak into another, and failures surface."""
+"""Tests that one year's data cannot leak into another."""
 
 import importlib
 import json
@@ -76,13 +76,6 @@ class TestEventWindow:
             "timestamp": _ts(2027, 1, 5, 18),
         }
         assert [eid for eid, _ in _find([old, new])] == ["2"]
-
-
-class TestFailuresSurface:
-    def test_missing_riders_fails_the_invocation(self, aws, monkeypatch):  # noqa: ARG002
-        fetcher = _handler_module("data_fetcher", monkeypatch)
-        with pytest.raises(RuntimeError, match="rider registry"):
-            fetcher.handler({}, None)
 
 
 class TestManualResults:

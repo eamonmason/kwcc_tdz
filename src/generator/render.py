@@ -37,7 +37,7 @@ def _format_tour_dates(tour_config: TourConfig) -> str:
     if not tour_config.stages:
         return str(tour_config.year)
     start = min(s.start_date for s in tour_config.stages)
-    end = max(tour_config.makeup_week_end, *(s.end_date for s in tour_config.stages))
+    end = max(s.end_date for s in tour_config.stages)
     return f"{start.day} {start:%B} to {end.day} {end:%B %Y}"
 
 
@@ -78,7 +78,7 @@ class WebsiteGenerator:
             self.static_dir = Path(static_dir)
 
         # Tour information for templates
-        self.tour_name = tour_name or "Tour de Zwift 2026"
+        self.tour_name = tour_name or TourConfig().name
         self.available_years = available_years or []
         self.url_prefix = url_prefix
         self.is_mock_data = is_mock_data
@@ -224,6 +224,7 @@ class WebsiteGenerator:
             "group_b": tour_standings.group_b,
             "women_gc": women_gc,
             "stages": tour_config.stages,
+            "tour_started": any(not s.is_upcoming for s in tour_config.stages),
             "tour_dates": _format_tour_dates(tour_config),
             "current_stage": tour_standings.current_stage,
             "active_stages": active_stage_objects,

@@ -92,7 +92,7 @@ class TourStandings(BaseModel):
     group_a: GCStandings = Field(default_factory=lambda: GCStandings(race_group="A"))
     group_b: GCStandings = Field(default_factory=lambda: GCStandings(race_group="B"))
     last_updated: str | None = Field(default=None)
-    current_stage: str = Field(default="1", pattern=r"^[1-6](\.[12])?$")
+    current_stage: str = Field(default="1", pattern=r"^[1-6](\.[12]|[ab])?$")
     active_stages: list[str] = Field(
         default_factory=list,
         description="All currently active stage numbers (for concurrent stages)",

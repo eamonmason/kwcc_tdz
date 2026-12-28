@@ -47,6 +47,10 @@
         <span class="status-icon">&#9888;</span>
         Provisional Results - {% if active_stages|length > 1 %}Stages {% for s in active_stages %}{{ s.number }}{% if not loop.last %} &amp; {% endif %}{% endfor %}{% else %}Stage {{ current_stage }}{% endif %} in progress
     </div>
+    {% elif not tour_started %}
+    <div class="status-banner">
+        Starts {{ next_stage.start_date.strftime('%-d %B %Y') }}
+    </div>
     {% elif is_provisional %}
     <div class="status-banner">
         <span class="status-icon">&#10003;</span>

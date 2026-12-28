@@ -32,9 +32,9 @@ def run_command(cmd: list[str], capture: bool = False) -> str | None:
 
 def upload_riders(bucket: str):
     """Convert CSV riders to JSON and upload to S3."""
-    from src.config import load_riders_from_csv
+    from src.config import get_tour_config, load_riders_from_csv
 
-    csv_path = Path("KW TDZ sign on 2026 - Sheet1.csv")
+    csv_path = Path("KW TDZ sign on 2027 - Sheet1.csv")
     if not csv_path.exists():
         csv_path = Path("data/riders.csv")
     if not csv_path.exists():
@@ -53,7 +53,7 @@ def upload_riders(bucket: str):
     logger.info(f"Saved {len(registry.riders)} riders to {local_path}")
 
     # Upload to S3
-    s3_path = f"s3://{bucket}/config/riders.json"
+    s3_path = f"s3://{bucket}/{get_tour_config().config_prefix}/riders.json"
     result = run_command(
         ["aws", "s3", "cp", str(local_path), s3_path, "--region", REGION],
         capture=True,

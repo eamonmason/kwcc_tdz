@@ -6,6 +6,8 @@ import os
 
 import boto3
 
+from src.models.tour import TourConfig
+
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
@@ -69,7 +71,7 @@ def handler(event, context):  # noqa: ARG001
     # Pass through config from previous step
     bucket = event.get("bucket", "")
     stages = event.get("stages", [])
-    tour_id = event.get("tour_id", "tdz-2026")
+    tour_id = event.get("tour_id") or TourConfig().tour_id
 
     # Log Map state results summary
     discovered = event.get("discovered", [])

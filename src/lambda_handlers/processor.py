@@ -3,7 +3,7 @@
 import json
 import logging
 import os
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -28,7 +28,7 @@ def load_stage_results_from_s3(
     bucket: str,
     stage: str,
     group: str,
-    tour_id: str = "tdz-2026",
+    tour_id: str,
 ) -> list[StageResult]:
     """Load stage results from S3."""
     key = f"results/{tour_id}/stage_{stage}_group_{group}.json"
@@ -121,7 +121,7 @@ def merge_results(
 
 def load_all_results_from_s3(
     bucket: str,
-    tour_id: str = "tdz-2026",
+    tour_id: str,
 ) -> tuple[
     dict[str, list[StageResult]],
     dict[str, list[StageResult]],
@@ -208,7 +208,11 @@ def upload_directory_to_s3(local_dir: str, bucket: str) -> int:
                 str(file_path),
                 bucket,
                 key,
-                ExtraArgs={"ContentType": content_type},
+                ExtraArgs={
+                    "ContentType": content_type,
+                    # Lets new results show within a minute with no invalidation
+                    "CacheControl": "public, max-age=60",
+                },
             )
             uploaded += 1
             logger.debug(f"Uploaded: {key}")
@@ -293,7 +297,7 @@ def handler(event, context):  # noqa: ARG001
             is_stage_in_progress = False
 
         # Build tour standings (include guests for client-side filtering)
-        last_updated = datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
+        last_updated = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
         tour_standings = build_tour_standings(
             group_a_results,
             group_b_results,
@@ -334,8 +338,10 @@ def handler(event, context):  # noqa: ARG001
             uploaded = upload_directory_to_s3(temp_dir, website_bucket)
             logger.info(f"Uploaded {uploaded} files to s3://{website_bucket}")
 
-        # Invalidate CloudFront cache
-        if distribution_id:
+        # Scheduled runs rely on the short cache lifetime. Invalidating on each
+        # one would exceed the 1,000 free paths a month.
+        scheduled = (event or {}).get("source") in ("data_fetcher", "batch_discovery")
+        if distribution_id and not scheduled:
             invalidate_cloudfront(distribution_id)
 
         return {

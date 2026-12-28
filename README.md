@@ -13,7 +13,7 @@ A Python-based web application to track KWCC cycling club's internal Tour de Zwi
 - **GC Calculations**: Computes stage results and GC (General Classification) standings
 - **Women's GC**: Separate overall classification combining women riders from Groups A and B
 - **Static Website**: Generates and hosts results on AWS S3 with CloudFront CDN
-- **Automated Updates**: Cron-based hourly updates at :05 past each hour
+- **Automated Updates**: Updates every 15 minutes, from :05 past the hour
 - **Multi-Year Support**: Handles multiple tour years (e.g., TdZ 2026, TdZ 2027)
 
 ### Known Limitations
@@ -101,7 +101,7 @@ This allows women riders to compete within their own classification while still 
    - Searches for matching stage events by date and route name
 
 2. **Result Fetching**:
-   - Triggered hourly by EventBridge cron schedule (`:05` past each hour)
+   - Triggered every 15 minutes by EventBridge
    - Fetches results for all discovered events
    - Filters to KWCC riders using `config/riders.json`
 
@@ -130,7 +130,7 @@ The system can operate in two modes:
 
 ### Automation
 
-- **EventBridge Schedule**: `cron(5 * * * ? *)` - runs at :05 past every hour
+- **EventBridge Schedule**: `cron(5/15 * * * ? *)` - runs every 15 minutes from :05
 - **Lambda Functions**:
   - `kwcc-tdz-data-fetcher-prod`: Fetches and processes results
   - `kwcc-tdz-results-processor-prod`: Generates website

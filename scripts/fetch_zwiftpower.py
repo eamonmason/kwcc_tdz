@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
 CACHE_DIR = DATA_DIR / "cache"
-RIDERS_CSV = PROJECT_ROOT / "KW TDZ sign on 2026 - Sheet1.csv"
+RIDERS_CSV = PROJECT_ROOT / "KW TDZ sign on 2027 - Sheet1.csv"
 EVENT_IDS_FILE = DATA_DIR / "event_ids.json"
 CACHE_METADATA_FILE = CACHE_DIR / "cache_metadata.json"
 

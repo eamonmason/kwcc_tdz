@@ -12,7 +12,7 @@ class RaceResult(BaseModel):
     rider_name: str = Field(..., description="Rider name from ZwiftPower")
     stage_number: str = Field(
         ...,
-        pattern=r"^[1-6](\.[12])?$",
+        pattern=r"^[1-6](\.[12]|[ab])?$",
         description="Stage number (e.g., '1', '3.1', '3.2')",
     )
     event_id: str = Field(..., description="ZwiftPower event ID")
@@ -39,7 +39,7 @@ class StageResult(BaseModel):
     rider_id: str = Field(..., description="ZwiftPower user ID")
     stage_number: str = Field(
         ...,
-        pattern=r"^[1-6](\.[12])?$",
+        pattern=r"^[1-6](\.[12]|[ab])?$",
         description="Stage number (e.g., '1', '3.1', '3.2')",
     )
     race_group: str | None = Field(default=None, pattern=r"^[AB]$")

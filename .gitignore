@@ -55,7 +55,7 @@ data/
 local_test/
 
 # Source data files
-KW TDZ sign on 2026 - Sheet1.csv
+KW TDZ sign on *.csv
 TDZ26 Handicap Groups.pptx
 
 # OS

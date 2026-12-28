@@ -31,7 +31,7 @@ def _get_secretsmanager_client():
     return _clients["secretsmanager"]
 
 
-def load_riders_from_s3(bucket: str, key: str = "config/riders.json") -> RiderRegistry:
+def load_riders_from_s3(bucket: str, key: str) -> RiderRegistry:
     """Load rider registry from S3."""
     try:
         response = _get_s3_client().get_object(Bucket=bucket, Key=key)
@@ -78,7 +78,10 @@ def handler(event, context):  # noqa: ARG001
 
     try:
         # Load rider registry
-        rider_registry = load_riders_from_s3(data_bucket)
+        tour_config_prefix = get_tour_config().config_prefix
+        rider_registry = load_riders_from_s3(
+            data_bucket, f"{tour_config_prefix}/riders.json"
+        )
         if not rider_registry.riders:
             logger.error("No riders found in registry")
             return {"statusCode": 500, "body": "No rider registry"}

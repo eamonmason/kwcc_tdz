@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-KWCC Tour de Zwift 2026 Results System - A Python application that tracks cycling club competition results from ZwiftPower, applies handicap adjustments, and publishes standings to a static website on AWS.
+KWCC Tour de Zwift Results System - A Python application that tracks cycling club competition results from ZwiftPower, applies handicap adjustments, and publishes standings to a static website on AWS.
 
 ## Tech Stack
 
@@ -65,7 +65,7 @@ kwcc_tdz/
 ### eu-west-1 (Primary Region)
 
 - **S3 Buckets**: `kwcc-tdz-2026-data-prod` (data), `kwcc-tdz-2026-website-prod` (static site)
-- **Lambda Functions**: `kwcc-tdz-data-fetcher-prod`, `kwcc-tdz-processor-prod`
+- **Lambda Functions**: `kwcc-tdz-data-fetcher-prod`, `kwcc-tdz-results-processor-prod`
 - **CloudFront**: Distribution `E2M7BDO7EQ2UY6` with custom domain `tdz.kingstonwheelers.cc`
 - **Secrets Manager**: ZwiftPower credentials
 
@@ -75,7 +75,7 @@ kwcc_tdz/
 
 ## Data Flow
 
-1. **EventBridge** triggers `data-fetcher` Lambda hourly at :05 past each hour
+1. **EventBridge** triggers `data-fetcher` Lambda every 15 minutes, from :05 past the hour
 2. Lambda checks for event IDs in S3, or dynamically discovers them from ZwiftPower API
 3. Lambda fetches results from ZwiftPower API for all discovered events
 4. Results processed:
@@ -83,10 +83,20 @@ kwcc_tdz/
    - Apply race penalties (60s for Stage 1 races, exclude races for Stages 2-6)
    - Apply time penalties (based on event start time)
    - Apply handicap adjustments
-5. Stored as JSON in S3 (`results/tdz-2026/stage_X_group_Y.json`)
+5. Stored as JSON in S3 (`results/tdz-2027/stage_X_group_Y.json`)
 6. `processor` Lambda generates static HTML from processed results
 7. Website uploaded to S3, CloudFront cache invalidated
 8. Website accessible at `https://tdz.kingstonwheelers.cc`
+
+A stage is fetched until 24 hours after it closes, so its last events are not missed.
+Each event's results are kept in `raw/results/{tour_id}/` for every rider, and are not
+fetched again once the event is 12 hours old. Riders added late are scored from these.
+
+### Data Fetcher Payload Options
+
+- `{"stage_override": "2"}`: process one stage
+- `{"stage_override": "all"}`: process every stage that has started. Use after changing riders or rules
+- `{"check_only": true}`: test the ZwiftPower sign-in without changing results
 
 ## Handicap System
 
@@ -115,9 +125,11 @@ Example: Raw 45:10 (+1 min penalty = 46:10) beats raw 45:30 (no penalty = 45:30)
 ### Race vs Ride Events
 
 - **Detection**: Regex pattern `\brace\b` (case-insensitive) in event names
-- **Stage 1**: Races allowed with +60 second penalty
-- **Stages 2-6**: Races excluded entirely (only group rides count)
-- Configured per stage in `src/models/tour.py` via `Course.allow_race_events` and `Course.race_event_penalty_seconds`
+- **Group rides**: the category letter is the route (2027: A long, B standard, C short), so only the stage's `option_letter` counts
+- **Races**: the category letter is the rider's ability, so it is ignored. A race counts only if its name shows it is on the stage's route (`Course.race_name_filter`)
+- **Stage 1b**: `Race (Short)` events allowed with +60 second penalty
+- **All other stages**: Races excluded entirely (only group rides count)
+- Configured per stage in `src/models/tour.py` via `Course.allow_race_events`, `Course.race_event_penalty_seconds` and `Course.race_name_filter`
 
 ### Time Penalties
 
@@ -128,7 +140,7 @@ Example: Raw 45:10 (+1 min penalty = 46:10) beats raw 45:30 (no penalty = 45:30)
 
 ## S3 Config Files
 
-- `config/riders.json` - Rider registry with handicap groups
+- `config/{tour_id}/riders.json` - Rider registry with handicap groups
 - `config/{tour_id}/event_ids.json` - ZwiftPower event IDs per stage (optional - system will auto-discover if missing)
 - `config/{tour_id}/event_timestamps.json` - Event start times for penalty calculation (populated by discovery)
 
@@ -140,10 +152,10 @@ For riders who haven't opted into ZwiftPower data sharing (at my.zwift.com/profi
 
 ```
 s3://kwcc-tdz-2026-data-prod/results/
-├── tdz-2026/           # Automatic results from ZwiftPower
+├── tdz-2027/           # Automatic results from ZwiftPower
 │   └── stage_X_group_Y.json
 └── manual/             # Manual result overrides
-    └── tdz-2026/       # One folder per tour
+    └── tdz-2027/       # One folder per tour
         └── stage_X_group_Y.json
 ```
 
@@ -156,7 +168,7 @@ Create a JSON file matching the StageResult model:
   {
     "rider_name": "Laura McMullen",
     "rider_id": "12345",
-    "stage_number": 1,
+    "stage_number": "3",
     "race_group": "B",
     "handicap_group": "B3",
     "raw_time_seconds": 2850,
@@ -166,7 +178,7 @@ Create a JSON file matching the StageResult model:
     "raw_position": 1,
     "is_provisional": false,
     "event_id": "manual:strava:123456",
-    "timestamp": "2026-01-13T17:00:00Z",
+    "timestamp": "2027-01-19T17:00:00Z",
     "guest": false,
     "gender": "F"
   }
@@ -179,11 +191,11 @@ Create a JSON file matching the StageResult model:
 # 1. Create JSON file with result data
 # 2. Upload to S3
 AWS_PROFILE=personal aws s3 cp /tmp/manual_result.json \
-  s3://kwcc-tdz-2026-data-prod/results/manual/tdz-2026/stage_1_group_B.json
+  s3://kwcc-tdz-2026-data-prod/results/manual/tdz-2027/stage_3_group_B.json
 
 # 3. Trigger processor to regenerate website
 AWS_PROFILE=personal aws lambda invoke --region eu-west-1 \
-  --function-name kwcc-tdz-processor-prod --payload '{}' /tmp/output.json
+  --function-name kwcc-tdz-results-processor-prod --payload '{}' /tmp/output.json
 ```
 
 Manual results take precedence over automatic results for the same rider_id.
@@ -242,7 +254,7 @@ The project supports multiple environments via CDK context:
 
 | Environment | Branch | Domain | Schedule | Secrets |
 |-------------|--------|--------|----------|---------|
-| `prod` | `main` | `tdz.kingstonwheelers.cc` | Hourly at :05 | Own secret |
+| `prod` | `main` | `tdz.kingstonwheelers.cc` | Every 15 minutes | Own secret |
 | `ci` | `develop` | `ci-tdz.kingstonwheelers.cc` | Manual only | Shares prod |
 
 ### CDK Commands for Different Environments

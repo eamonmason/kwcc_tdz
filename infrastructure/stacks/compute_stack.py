@@ -180,16 +180,17 @@ class ComputeStack(Stack):
         # Grant data fetcher permission to invoke processor Lambda
         self.results_processor.grant_invoke(self.data_fetcher)
 
-        # EventBridge rule for hourly execution (cron-based for precise timing)
-        # Runs at 5 minutes past every hour to allow events to complete
+        # EventBridge rule to run every 15 minutes, from 5 minutes past the hour.
+        # The construct ID and rule name still say "hourly" because changing
+        # them would replace the rule.
         # Only enabled for production (CI uses manual invocation)
         if enable_schedule:
             hourly_rule = events.Rule(
                 self,
                 "HourlyFetchRule",
                 rule_name=f"kwcc-tdz-hourly-fetch-{environment}",
-                schedule=events.Schedule.cron(minute="5", hour="*"),
-                description="Fetch ZwiftPower results hourly at :05 past the hour",
+                schedule=events.Schedule.cron(minute="5/15", hour="*"),
+                description="Fetch ZwiftPower results every 15 minutes",
             )
 
             hourly_rule.add_target(

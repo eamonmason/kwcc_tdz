@@ -5,7 +5,7 @@ import http.server
 import json
 import socketserver
 import webbrowser
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -18,7 +18,7 @@ from src.processor import build_tour_standings, process_stage_results
 # Paths
 PROJECT_ROOT = Path(__file__).parent.parent
 CACHE_DIR = PROJECT_ROOT / "data" / "cache"
-RIDERS_CSV = PROJECT_ROOT / "KW TDZ sign on 2026 - Sheet1.csv"
+RIDERS_CSV = PROJECT_ROOT / "KW TDZ sign on 2027 - Sheet1.csv"
 
 
 def load_cached_stage_results(stage: str, group: str) -> list[StageResult] | None:
@@ -61,8 +61,7 @@ def create_sample_race_results(rider_registry, stage_number: str) -> list[RaceRe
     results = []
     base_time = 2400  # 40 minutes base
 
-    # Get stage index for date calculation (e.g., "1" -> 0, "3.1" -> 2, "3.2" -> 3)
-    stage_idx = STAGE_ORDER.index(stage_number) if stage_number in STAGE_ORDER else 0
+    stage_start = get_tour_config().get_stage(stage_number).start_datetime
 
     for rider in rider_registry.riders:
         # Add some randomness to times
@@ -74,10 +73,10 @@ def create_sample_race_results(rider_registry, stage_number: str) -> list[RaceRe
 
         if is_penalty_event:
             # Monday 5pm
-            timestamp = datetime(2026, 1, 5 + stage_idx * 7, 17, 0, 0)
+            timestamp = stage_start.replace(hour=17)
         else:
             # Tuesday 6pm (no penalty)
-            timestamp = datetime(2026, 1, 6 + stage_idx * 7, 18, 0, 0)
+            timestamp = stage_start.replace(hour=18) + timedelta(days=1)
 
         result = RaceResult(
             rider_id=rider.zwiftpower_id,
@@ -162,7 +161,7 @@ def generate_website_from_cache(output_dir: Path) -> tuple[list[Path] | None, bo
     generator = WebsiteGenerator(
         output_dir=output_dir,
         tour_name=tour_config.name,
-        available_years=[2026],
+        available_years=[tour_config.year],
         is_mock_data=False,
     )
 
@@ -302,7 +301,7 @@ def generate_sample_website(output_dir: Path, num_stages: int = 3):
     generator = WebsiteGenerator(
         output_dir=output_dir,
         tour_name=tour_config.name,
-        available_years=[2026],  # Just 2026 for now
+        available_years=[tour_config.year],
         is_mock_data=True,
     )
 

@@ -98,10 +98,10 @@ def extract_tdz_events(race_history: list[dict]) -> list[dict]:
         if "tour de zwift" not in event_name_lower:
             continue
 
-        # Only include 2026 events (January 2026 onwards)
-        # January 1, 2026 00:00:00 UTC = 1767225600
+        # Only include 2027 events (January 2027 onwards)
+        # January 1, 2027 00:00:00 UTC = 1798761600
         event_timestamp = result.get("event_date", 0)
-        if event_timestamp < 1767225600:  # Before Jan 1, 2026
+        if event_timestamp < 1798761600:  # Before Jan 1, 2027
             continue
 
         # Get event ID
@@ -159,7 +159,9 @@ def main():
 
     # Load riders from S3
     try:
-        response = s3_client.get_object(Bucket=DATA_BUCKET, Key="config/riders.json")
+        response = s3_client.get_object(
+            Bucket=DATA_BUCKET, Key=f"{get_tour_config().config_prefix}/riders.json"
+        )
         riders_data = json.loads(response["Body"].read().decode("utf-8"))
         riders = riders_data.get("riders", [])
     except Exception as e:

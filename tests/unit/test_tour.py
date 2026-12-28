@@ -28,9 +28,9 @@ class TestTourConfig:
         """Test default tour config values."""
         config = TourConfig()
 
-        assert config.tour_id == "tdz-2026"
-        assert config.year == 2026
-        assert config.name == "Tour de Zwift 2026"
+        assert config.tour_id == "tdz-2027"
+        assert config.year == 2027
+        assert config.name == "Tour de Zwift 2027"
         assert len(config.stages) == 7
         assert config.is_archived is False
 
@@ -57,9 +57,9 @@ class TestTourConfig:
         """Test get_stage by number."""
         config = TourConfig()
 
-        stage = config.get_stage("1")
+        stage = config.get_stage("3")
         assert stage is not None
-        assert stage.number == "1"
+        assert stage.number == "3"
         assert stage.name == "Makuri Islands"
 
         stage = config.get_stage("7")
@@ -208,11 +208,11 @@ class TestTourRegistry:
 class TestDefaultTourRegistry:
     """Tests for default tour registry."""
 
-    def test_default_registry_has_2026_tour(self):
-        """Test default registry contains TdZ 2026."""
+    def test_default_registry_has_2027_tour(self):
+        """Test default registry contains TdZ 2027."""
         assert len(DEFAULT_TOUR_REGISTRY.tours) == 1
-        assert DEFAULT_TOUR_REGISTRY.tours[0].tour_id == "tdz-2026"
-        assert DEFAULT_TOUR_REGISTRY.default_tour_id == "tdz-2026"
+        assert DEFAULT_TOUR_REGISTRY.tours[0].tour_id == "tdz-2027"
+        assert DEFAULT_TOUR_REGISTRY.default_tour_id == "tdz-2027"
 
 
 class TestTourManager:
@@ -283,4 +283,4 @@ class TestTourRegistryJsonSerialization:
         registry = load_tour_registry_from_json("/nonexistent/path.json")
 
         assert len(registry.tours) == 1
-        assert registry.tours[0].tour_id == "tdz-2026"
+        assert registry.tours[0].tour_id == "tdz-2027"

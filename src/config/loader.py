@@ -16,6 +16,7 @@ def load_riders_from_csv(csv_path: str | Path) -> RiderRegistry:
     - Handicap Group (A1, A2, A3, B1, B2, B3, B4)
     - ZP Racing Score (optional)
     - Guest (Y/N, optional - defaults to N)
+    - Gender (M/F, optional - needed for the women's standings)
     - Raced TDZ before? Y/N (optional, ignored)
 
     Args:
@@ -68,12 +69,16 @@ def load_riders_from_csv(csv_path: str | Path) -> RiderRegistry:
             guest_str = row.get("Guest", "").strip().upper()
             is_guest = guest_str in ("Y", "YES", "TRUE", "1")
 
+            # Parse gender (optional): needed for the women's standings
+            gender = row.get("Gender", "").strip().upper()[:1]
+
             rider = Rider(
                 name=name,
                 zwiftpower_id=zp_id,
                 handicap_group=handicap_group,
                 zp_racing_score=racing_score,
                 guest=is_guest,
+                gender=gender if gender in ("M", "F") else None,
             )
             riders.append(rider)
 

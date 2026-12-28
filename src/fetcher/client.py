@@ -2,7 +2,7 @@
 
 import logging
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 import httpx
@@ -13,6 +13,9 @@ from src.fetcher.exceptions import (
     ZwiftPowerConnectionError,
     ZwiftPowerRateLimitError,
 )
+
+if TYPE_CHECKING:
+    from src.persistence import EventResultsCache
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +36,7 @@ class ZwiftPowerClient:
         username: str | None = None,
         password: str | None = None,
         timeout: float = DEFAULT_TIMEOUT,
+        results_cache: "EventResultsCache | None" = None,
     ):
         """
         Initialize ZwiftPower client.
@@ -41,10 +45,15 @@ class ZwiftPowerClient:
             username: ZwiftPower/Zwift username
             password: ZwiftPower/Zwift password
             timeout: Request timeout in seconds
+            results_cache: Optional store of event results already fetched
         """
         self.username = username
         self.password = password
         self.timeout = timeout
+        self.results_cache = results_cache
+        # Event results fetched from ZwiftPower, to tell an outage from one bad event
+        self.results_fetched = 0
+        self.results_failed = 0
         self._client: httpx.Client | None = None
         self._authenticated = False
 
@@ -268,6 +277,30 @@ class ZwiftPowerClient:
         """Check if client is authenticated."""
         return self._authenticated
 
+    def _get_data(self, paths: list[str]) -> list[dict[str, Any]]:
+        """
+        Get the "data" list from the first endpoint that has one.
+
+        Raises:
+            ZwiftPowerConnectionError: If no endpoint gave a usable answer. An
+                expired login looks like this, so it must not pass as "no data".
+        """
+        answered = False
+        for path in paths:
+            try:
+                data = self.get(path).json()
+            except Exception as e:
+                logger.debug(f"Endpoint {path} failed: {e}")
+                continue
+            if isinstance(data, dict) and "data" in data:
+                answered = True
+                if data["data"]:
+                    return data["data"]
+
+        if not answered:
+            raise ZwiftPowerConnectionError(f"No usable response from {paths}")
+        return []
+
     def get_events_with_results(self, days: int = 7) -> list[dict[str, Any]]:
         """
         Get list of events with results from the past N days.
@@ -277,57 +310,57 @@ class ZwiftPowerClient:
 
         Returns:
             List of event dictionaries
+
+        Raises:
+            ZwiftPowerConnectionError: If the list could not be read
         """
-        # Try cached endpoint first (faster)
-        cache_url = f"/cache3/lists/0_zwift_event_list_results_{days}.json"
-        try:
-            response = self.get(cache_url)
-            data = response.json()
-            if data and "data" in data:
-                return data["data"]
-        except Exception as e:
-            logger.debug(f"Cache endpoint failed: {e}, trying dynamic API")
-
-        # Fall back to dynamic API
-        api_url = f"/api3.php?do=zwift_event_list_results&DAYS={days}"
-        try:
-            response = self.get(api_url)
-            data = response.json()
-            if data and "data" in data:
-                return data["data"]
-        except Exception as e:
-            logger.warning(f"Dynamic API also failed: {e}")
-
-        return []
+        return self._get_data(
+            [
+                f"/cache3/lists/0_zwift_event_list_results_{days}.json",
+                f"/api3.php?do=zwift_event_list_results&DAYS={days}",
+            ]
+        )
 
     def get_event_results(self, event_id: str | int) -> list[dict[str, Any]]:
         """
-        Get results for a specific event.
+        Get results for a specific event, from the results cache if current.
+
+        If ZwiftPower fails, the last results captured are used, so that riders
+        do not disappear from the published results.
 
         Args:
             event_id: ZwiftPower event ID
 
         Returns:
             List of result dictionaries
+
+        Raises:
+            ZwiftPowerConnectionError: If there are no results from any source
         """
-        # Try cached results first
-        cache_url = f"/cache3/results/{event_id}_view.json"
-        try:
-            response = self.get(cache_url)
-            data = response.json()
-            if data and "data" in data:
-                return data["data"]
-        except Exception as e:
-            logger.debug(f"Cache results failed: {e}, trying dynamic API")
+        event_id = str(event_id)
+        cache = self.results_cache
 
-        # Fall back to dynamic API
-        api_url = f"/api3.php?do=event_results&zid={event_id}"
-        try:
-            response = self.get(api_url)
-            data = response.json()
-            if data and "data" in data:
-                return data["data"]
-        except Exception as e:
-            logger.warning(f"Dynamic API results also failed: {e}")
+        if cache:
+            current = cache.get_current(event_id)
+            if current is not None:
+                return current
 
-        return []
+        try:
+            results = self._get_data(
+                [
+                    f"/cache3/results/{event_id}_view.json",
+                    f"/api3.php?do=event_results&zid={event_id}",
+                ]
+            )
+        except ZwiftPowerConnectionError:
+            self.results_failed += 1
+            last_known = cache.get_last_known(event_id) if cache else None
+            if last_known is None:
+                raise
+            logger.warning(f"Using last known results for event {event_id}")
+            return last_known
+
+        self.results_fetched += 1
+        if cache and results:
+            cache.save(event_id, results)
+        return results
