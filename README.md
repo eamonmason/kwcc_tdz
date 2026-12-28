@@ -96,7 +96,7 @@ This allows women riders to compete within their own classification while still 
 ### Data Flow
 
 1. **Event Discovery** (automated or manual):
-   - Lambda checks S3 for configured event IDs (`config/event_ids.json`)
+   - Lambda checks S3 for configured event IDs (`config/{tour_id}/event_ids.json`)
    - If not found, dynamically discovers events from ZwiftPower API
    - Searches for matching stage events by date and route name
 
@@ -121,7 +121,7 @@ This allows women riders to compete within their own classification while still 
 
 The system can operate in two modes:
 
-1. **Manual Configuration**: Event IDs stored in S3 (`config/event_ids.json`)
+1. **Manual Configuration**: Event IDs stored in S3 (`config/{tour_id}/event_ids.json`)
 2. **Dynamic Discovery**: Automatically searches ZwiftPower API when no IDs configured
    - Searches for "Tour de Zwift" events
    - Filters by stage number and date range

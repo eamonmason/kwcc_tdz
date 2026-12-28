@@ -205,7 +205,9 @@ class ZwiftPowerClient:
                 return response
 
             except httpx.HTTPStatusError as e:
-                if attempt < retries - 1:
+                # 4xx responses are permanent (429 is handled above). Events
+                # without results return 404, so retrying costs 15s each.
+                if e.response.status_code >= 500 and attempt < retries - 1:
                     delay = RETRY_DELAY * (2**attempt)
                     logger.warning(
                         f"Request failed ({e.response.status_code}), "

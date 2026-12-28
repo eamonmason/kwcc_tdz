@@ -52,21 +52,19 @@ def load_riders_from_s3(bucket: str, key: str = "config/riders.json"):
         return None
 
 
-def load_event_ids_from_s3(bucket: str, key: str = "config/event_ids.json"):
-    """Load event IDs from S3."""
+def load_event_ids_from_s3(bucket: str, key: str):
+    """Load manually configured event IDs for a tour from S3."""
     try:
         response = s3_client.get_object(Bucket=bucket, Key=key)
         data = json.loads(response["Body"].read().decode("utf-8"))
         # Keep keys as strings (stage numbers like '1', '3.1', '3.2')
         return {str(k): v for k, v in data.items()}
     except s3_client.exceptions.NoSuchKey:
-        logger.warning(f"Event IDs file not found: s3://{bucket}/{key}")
+        logger.info(f"No configured event IDs, using discovery: s3://{bucket}/{key}")
         return {}
 
 
-def load_event_timestamps_from_s3(
-    bucket: str, key: str = "config/event_timestamps.json"
-):
+def load_event_timestamps_from_s3(bucket: str, key: str):
     """Load event timestamps from S3 for penalty calculation."""
     try:
         response = s3_client.get_object(Bucket=bucket, Key=key)
@@ -336,12 +334,17 @@ def handler(event, context):  # noqa: ARG001
         # Load configuration
         rider_registry = load_riders_from_s3(data_bucket)
         if not rider_registry:
-            logger.error("No rider registry found")
-            return {"statusCode": 500, "body": "No rider registry"}
+            raise RuntimeError("No rider registry found")
 
-        event_ids = load_event_ids_from_s3(data_bucket)
-        event_timestamps = load_event_timestamps_from_s3(data_bucket)
+        # Config is per tour: event IDs from an earlier year must never be used
         tour_config = get_tour_config()
+        config_prefix = tour_config.config_prefix
+        event_ids = load_event_ids_from_s3(
+            data_bucket, f"{config_prefix}/event_ids.json"
+        )
+        event_timestamps = load_event_timestamps_from_s3(
+            data_bucket, f"{config_prefix}/event_timestamps.json"
+        )
 
         # Get credentials
         username, password = get_zwiftpower_credentials()
@@ -372,7 +375,7 @@ def handler(event, context):  # noqa: ARG001
             )
 
         # Initialize raw event store for ELT pattern (shared across all stages)
-        raw_store = RawEventStore(data_bucket)
+        raw_store = RawEventStore(data_bucket, tour_id=tour_config.tour_id)
 
         # Load previously persisted events from S3
         persisted_events = raw_store.load_events()
@@ -440,9 +443,9 @@ def handler(event, context):  # noqa: ARG001
                 processed_stages.append(current_stage.number)
                 total_results += results_count
 
-        # Trigger processor Lambda to regenerate website (once after all stages processed)
-        if processed_stages:
-            invoke_processor_lambda()
+        # Always regenerate the website while a stage is active, so that stage
+        # status and "last updated" are right even before the first results
+        invoke_processor_lambda()
 
         return {
             "statusCode": 200,
@@ -456,8 +459,7 @@ def handler(event, context):  # noqa: ARG001
         }
 
     except Exception as e:
+        # Re-raise so the invocation counts as failed. Returning a 500 body
+        # leaves the Lambda Errors metric at zero and the alarm never fires.
         logger.exception(f"Error fetching results: {e}")
-        return {
-            "statusCode": 500,
-            "body": json.dumps({"error": str(e)}),
-        }
+        raise

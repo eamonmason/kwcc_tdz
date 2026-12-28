@@ -51,6 +51,7 @@ def load_manual_results_from_s3(
     bucket: str,
     stage: str,
     group: str,
+    tour_id: str,
 ) -> list[StageResult]:
     """Load manual result overrides from S3.
 
@@ -62,11 +63,12 @@ def load_manual_results_from_s3(
         bucket: S3 bucket name
         stage: Stage number (e.g., '1', '3.1', '3.2')
         group: Race group (A, B, or uncategorized)
+        tour_id: Tour the results belong to
 
     Returns:
         List of manual StageResult entries, empty if no file exists
     """
-    key = f"results/manual/stage_{stage}_group_{group}.json"
+    key = f"results/manual/{tour_id}/stage_{stage}_group_{group}.json"
 
     try:
         response = s3_client.get_object(Bucket=bucket, Key=key)
@@ -139,7 +141,7 @@ def load_all_results_from_s3(
         a_results = load_stage_results_from_s3(bucket, stage, "A", tour_id)
 
         # Load and merge manual results (manual overrides automatic by rider_id)
-        manual_a = load_manual_results_from_s3(bucket, stage, "A")
+        manual_a = load_manual_results_from_s3(bucket, stage, "A", tour_id)
         if manual_a:
             a_results = merge_results(a_results, manual_a)
             # Recalculate positions after merging manual results
@@ -150,7 +152,7 @@ def load_all_results_from_s3(
 
         # Same for Group B
         b_results = load_stage_results_from_s3(bucket, stage, "B", tour_id)
-        manual_b = load_manual_results_from_s3(bucket, stage, "B")
+        manual_b = load_manual_results_from_s3(bucket, stage, "B", tour_id)
         if manual_b:
             b_results = merge_results(b_results, manual_b)
             # Recalculate positions after merging manual results
@@ -163,7 +165,9 @@ def load_all_results_from_s3(
         uncat_results = load_stage_results_from_s3(
             bucket, stage, "uncategorized", tour_id
         )
-        manual_uncat = load_manual_results_from_s3(bucket, stage, "uncategorized")
+        manual_uncat = load_manual_results_from_s3(
+            bucket, stage, "uncategorized", tour_id
+        )
         if manual_uncat:
             uncat_results = merge_results(uncat_results, manual_uncat)
             # Recalculate positions after merging manual results
@@ -305,6 +309,7 @@ def handler(event, context):  # noqa: ARG001
         with TemporaryDirectory() as temp_dir:
             generator = WebsiteGenerator(
                 output_dir=temp_dir,
+                tour_name=tour_config.name,
             )
 
             # Prepare stage results for generation
@@ -345,8 +350,6 @@ def handler(event, context):  # noqa: ARG001
         }
 
     except Exception as e:
+        # Re-raise so the invocation counts as failed and the alarm fires
         logger.exception(f"Error processing results: {e}")
-        return {
-            "statusCode": 500,
-            "body": json.dumps({"error": str(e)}),
-        }
+        raise

@@ -153,7 +153,7 @@ def process_and_generate_website(
     username, password = get_zwiftpower_credentials()
 
     # Load persistent event store
-    raw_store = RawEventStore(bucket)
+    raw_store = RawEventStore(bucket, tour_id=tour_id)
     existing_events = raw_store.load_events()
 
     # Merge newly discovered events to persistent store

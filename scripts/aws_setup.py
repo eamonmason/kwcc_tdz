@@ -68,11 +68,13 @@ def upload_riders(bucket: str):
 
 def upload_event_ids(bucket: str, event_ids_file: Path):
     """Upload event IDs to S3."""
+    from src.config import get_tour_config
+
     if not event_ids_file.exists():
         logger.warning(f"Event IDs file not found: {event_ids_file}")
         return False
 
-    s3_path = f"s3://{bucket}/config/event_ids.json"
+    s3_path = f"s3://{bucket}/{get_tour_config().config_prefix}/event_ids.json"
     result = run_command(
         ["aws", "s3", "cp", str(event_ids_file), s3_path, "--region", REGION],
         capture=True,

@@ -32,6 +32,15 @@ def create_jinja_env(template_dir: str | Path | None = None) -> Environment:
     )
 
 
+def _format_tour_dates(tour_config: TourConfig) -> str:
+    """Format the tour's date range, e.g. "5 January to 22 February 2026"."""
+    if not tour_config.stages:
+        return str(tour_config.year)
+    start = min(s.start_date for s in tour_config.stages)
+    end = max(tour_config.makeup_week_end, *(s.end_date for s in tour_config.stages))
+    return f"{start.day} {start:%B} to {end.day} {end:%B %Y}"
+
+
 class WebsiteGenerator:
     """Generate static HTML website from results data."""
 
@@ -215,6 +224,7 @@ class WebsiteGenerator:
             "group_b": tour_standings.group_b,
             "women_gc": women_gc,
             "stages": tour_config.stages,
+            "tour_dates": _format_tour_dates(tour_config),
             "current_stage": tour_standings.current_stage,
             "active_stages": active_stage_objects,
             "is_provisional": tour_standings.is_provisional,

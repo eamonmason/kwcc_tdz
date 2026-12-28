@@ -19,6 +19,7 @@ from dotenv import load_dotenv
 # Add src to path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from src.config import get_tour_config
 from src.fetcher.client import ZwiftPowerClient
 from src.persistence.raw_events import RawEventStore
 
@@ -148,7 +149,9 @@ def main():
 
     # Initialize S3 client and raw event store
     s3_client = boto3.client("s3")
-    raw_store = RawEventStore(DATA_BUCKET, s3_client=s3_client)
+    raw_store = RawEventStore(
+        DATA_BUCKET, s3_client=s3_client, tour_id=get_tour_config().tour_id
+    )
 
     # Load existing persisted events
     persisted_events = raw_store.load_events()

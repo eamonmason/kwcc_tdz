@@ -2,7 +2,7 @@
 
 import logging
 import re
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 
 from src.fetcher.client import ZwiftPowerClient
 from src.fetcher.exceptions import ZwiftPowerEventNotFoundError
@@ -373,12 +373,12 @@ def find_tdz_race_events_with_timestamps(
         f"for Stage {stage_number} using patterns: {patterns}"
     )
 
-    start_ts = datetime.combine(start_date, datetime.min.time()).timestamp()
-    end_ts = datetime.combine(end_date, datetime.max.time()).timestamp()
+    # Events outside the stage window are never candidates. Stage names repeat
+    # every year, so without this last year's "Stage 1" would be picked up.
+    events = _filter_to_window(events, start_date, end_date)
 
     for event in events:
         event_name = event.get("name", "").lower()
-        event_ts = event.get("timestamp", 0)
         score = 0
 
         # Must match at least one pattern
@@ -399,12 +399,9 @@ def find_tdz_race_events_with_timestamps(
         if "run" in event_name:
             score -= 10
 
-        # Check timestamp if available
-        if event_ts:
-            if start_ts <= event_ts <= end_ts:
-                score += 3  # In date range
-            elif event_ts < start_ts or event_ts > end_ts:
-                score -= 5  # Outside date range
+        # Prefer events known to be in the window over those with no timestamp
+        if event.get("timestamp", 0):
+            score += 3
 
         if score > 0:
             scored_events.append((event, score))
@@ -486,6 +483,23 @@ def find_tdz_race_events_with_timestamps(
         f"Found {len(events_with_timestamps)} event IDs for Stage {stage_number}"
     )
     return events_with_timestamps
+
+
+def _filter_to_window(
+    events: list[dict], start_date: date, end_date: date
+) -> list[dict]:
+    """Drop events whose known start time is outside the stage dates (UTC).
+
+    Events without a timestamp are kept, because their date is unknown.
+    """
+    start_ts = datetime.combine(start_date, time.min, tzinfo=UTC).timestamp()
+    end_ts = datetime.combine(end_date, time.max, tzinfo=UTC).timestamp()
+
+    return [
+        e
+        for e in events
+        if not e.get("timestamp") or start_ts <= e["timestamp"] <= end_ts
+    ]
 
 
 def get_event_details(

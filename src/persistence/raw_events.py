@@ -19,16 +19,23 @@ class RawEventStore:
     ZwiftPower's API responses.
     """
 
-    def __init__(self, bucket: str, s3_client=None):
+    def __init__(self, bucket: str, s3_client=None, tour_id: str | None = None):
         """
         Initialize the raw event store.
 
         Args:
             bucket: S3 bucket name for storing raw events
             s3_client: Optional boto3 S3 client (for testing)
+            tour_id: Tour the events belong to. Each tour has its own file, so
+                events from an earlier year cannot be matched to this year's
+                stages. Without it, the legacy shared file is used.
         """
         self.bucket = bucket
-        self.key = "raw/events/tdz_events.json"
+        self.key = (
+            f"raw/events/{tour_id}/tdz_events.json"
+            if tour_id
+            else "raw/events/tdz_events.json"
+        )
         self._s3_client = s3_client
 
     @property

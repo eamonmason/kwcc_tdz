@@ -136,7 +136,7 @@ def handler(event, context):  # noqa: ARG001
 
     bucket = event.get("bucket", "")
     stages = event.get("stages", [])
-    tour_id = event.get("tour_id", "tdz-2026")
+    tour_id = event.get("tour_id") or get_tour_config().tour_id
     fetched_events = event.get("fetched_events", [])
 
     if not bucket:
@@ -147,7 +147,7 @@ def handler(event, context):  # noqa: ARG001
 
     try:
         # 1. Merge to persistent event store
-        raw_store = RawEventStore(bucket)
+        raw_store = RawEventStore(bucket, tour_id=tour_id)
         existing_events = raw_store.load_events()
 
         # Convert fetched events to the format expected by merge_events

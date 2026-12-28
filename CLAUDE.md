@@ -129,8 +129,8 @@ Example: Raw 45:10 (+1 min penalty = 46:10) beats raw 45:30 (no penalty = 45:30)
 ## S3 Config Files
 
 - `config/riders.json` - Rider registry with handicap groups
-- `config/event_ids.json` - ZwiftPower event IDs per stage (optional - system will auto-discover if missing)
-- `config/event_timestamps.json` - Event start times for penalty calculation (populated by discovery)
+- `config/{tour_id}/event_ids.json` - ZwiftPower event IDs per stage (optional - system will auto-discover if missing)
+- `config/{tour_id}/event_timestamps.json` - Event start times for penalty calculation (populated by discovery)
 
 ## Manual Result Entry
 
@@ -143,7 +143,8 @@ s3://kwcc-tdz-2026-data-prod/results/
 ├── tdz-2026/           # Automatic results from ZwiftPower
 │   └── stage_X_group_Y.json
 └── manual/             # Manual result overrides
-    └── stage_X_group_Y.json
+    └── tdz-2026/       # One folder per tour
+        └── stage_X_group_Y.json
 ```
 
 ### Manual Entry Format
@@ -178,7 +179,7 @@ Create a JSON file matching the StageResult model:
 # 1. Create JSON file with result data
 # 2. Upload to S3
 AWS_PROFILE=personal aws s3 cp /tmp/manual_result.json \
-  s3://kwcc-tdz-2026-data-prod/results/manual/stage_1_group_B.json
+  s3://kwcc-tdz-2026-data-prod/results/manual/tdz-2026/stage_1_group_B.json
 
 # 3. Trigger processor to regenerate website
 AWS_PROFILE=personal aws lambda invoke --region eu-west-1 \

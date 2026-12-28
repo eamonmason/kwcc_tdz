@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}KWCC Tour de Zwift 2026 - Home{% endblock %}
+{% block title %}KWCC {{ tour_name }} - Home{% endblock %}
 
 {% block extra_head %}
 <style>
@@ -40,8 +40,8 @@
 
 {% block content %}
 <div class="hero">
-    <h2>Tour de Zwift 2026</h2>
-    <p class="tour-dates">January 5 - February 22, 2026</p>
+    <h2>{{ tour_name }}</h2>
+    <p class="tour-dates">{{ tour_dates }}</p>
     {% if is_stage_in_progress %}
     <div class="status-banner provisional">
         <span class="status-icon">&#9888;</span>
