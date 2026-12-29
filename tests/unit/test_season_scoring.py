@@ -119,11 +119,20 @@ def test_full_stage_1(season: Season) -> None:
     stage_page = season.page("stage_1a.html")
     assert 'data-time="3060"' in stage_page
     assert 'data-time="3000"' not in stage_page
+    # The page shows what the time is made of, and why
+    table = BeautifulSoup(stage_page, "lxml").find(id="group-a")
+    assert table
+    ann = " ".join(table.select("tbody tr")[0].get_text(" ").split())
+    assert ann == "1 Ann A1 Penalty: Monday 17:00 UTC event 51:00 50:00 + 1:00 -"
 
     # Home page: after 1a Ann led Bo by group total 1:01:00 to 57:40
-    home = season.page("index.html")
-    assert "Gus (guest)" in home
-    assert "1:25:10" in home
+    home = table_rows(season.page("index.html"), "group-a")
+    assert [row[:3] for row in home] == [
+        ["1", "Bo", "1:25:10"],
+        ["2", "Ann", "1:29:20"],
+        ["3", "Cy", "1:29:21"],
+        ["4", "Gus Guest", "1:35:00"],
+    ]
 
 
 def test_open_stage_lists_riders_who_have_yet_to_ride(season: Season) -> None:
@@ -143,16 +152,38 @@ def test_open_stage_lists_riders_who_have_yet_to_ride(season: Season) -> None:
     }
 
 
+def test_first_evening_of_the_womens_gc(season: Season) -> None:
+    """1a and 1b open together, so the groups may not have ridden the same ones."""
+    season.set_riders(riders(Ann="A3 F", Bea="B4 F"))
+    season.zp.add("10", RIDE, utc(2027, 1, 4, 19), ("Ann", "B", 3000))
+    season.zp.add(
+        "11", RIDE, utc(2027, 1, 4, 20), ("Ann", "C", 1700), ("Bea", "C", 2400)
+    )
+    season.run(2027, 1, 4, 21, 3)
+    expected = {"Ann": ("1", "28:20", "-"), "Bea": ("2", "40:00", "+11:40")}
+    assert season.gc_table("1b", "women-gc") == expected
+    note = "Stage 1a is left out, because only one group has ridden it."
+    for page, section_id in (
+        ("index.html", "women-gc"),
+        ("gc.html", "women-gc-stage-1b"),
+    ):
+        section = BeautifulSoup(season.page(page), "lxml").find(id=section_id)
+        assert section
+        text = " ".join(section.get_text(" ").split())
+        assert note in text
+        assert text.index("Ann") < text.index("Bea")
+    assert season.gc_table("1b", "group-a") == {"Ann": ("1", "1:18:20", "-")}
+
+
 def test_home_page_shows_position_changes(season: Season) -> None:
     season.set_riders(riders(X="A3", Y="A3"))
     season.zp.add("10", RIDE, TUESDAY, ("X", "B", 3000), ("Y", "B", 3100))
     season.zp.add("11", RIDE, utc(2027, 1, 6, 19), ("X", "C", 1900), ("Y", "C", 1700))
     season.run(*STAGE_1_CLOSED)
     table = BeautifulSoup(season.page("index.html"), "lxml").find(id="group-a")
-    home = " ".join(table.decode(formatter="html").split()) if table else ""
-    first, second = home.index("1:20:00"), home.index("1:21:40")
-    up, down = home.index("&uarr;1"), home.index("&darr;1")
-    assert up < first < down < second
+    assert table
+    rows = [" ".join(row.get_text(" ").split()) for row in table.select("tbody tr")]
+    assert rows == ["1 up 1 Y A3 1:20:00 -", "2 down 1 X A3 1:21:40 +1:40"]
 
 
 class TestRiderListChanges:
@@ -311,16 +342,27 @@ class TestSeasonHandicaps:
         assert season.gc_table("1a", "women-gc")["Pat"] == ("1", "57:30", "-")
         assert season.gc_table("1a", "group-a")["Lee"] == ("1", "58:00", "-")
 
+    def _home_table(self, season: Season) -> dict[str, str]:
+        page = BeautifulSoup(season.page("index.html"), "lxml")
+        rows = [list(r.stripped_strings) for r in page.select(".handicaps tbody tr")]
+        return {row[0]: row[1] for row in rows}
+
     def test_home_page(self, season: Season) -> None:
         self._ride(season)
-        home = season.page("index.html")
-        assert "<td>A1 (Fastest)</td><td>+10 minutes</td>" in home
-        assert "<td>B4 (Scratch)</td><td>+0 minutes</td>" in home
+        assert self._home_table(season) == {
+            "A1": "+10 minutes",
+            "A2": "+5 minutes",
+            "A3": "None",
+            "B1": "+15 minutes",
+            "B2": "+10 minutes",
+            "B3": "+4 minutes",
+            "B4": "None",
+        }
         season.put(self.KEY, self.MINUTES)
         season.publish()
+        assert self._home_table(season)["B2"] == "+7.5 minutes"
+        assert self._home_table(season)["A2"] == "+1 minute"
         home = season.page("index.html")
-        assert "<td>B2</td><td>+7.5 minutes</td>" in home
-        assert "<td>A2</td><td>+1 minute</td>" in home
         assert "57:30" in home
         assert "1:00:00" not in home
 
@@ -451,12 +493,15 @@ class TestStageTimes:
         assert status(2027, 2, 8, 15, 59) == (False, False, False)
         assert status(2027, 2, 8, 16) == (True, False, False)
         assert status(2027, 2, 15, 15, 59) == (True, False, False)
+        assert "Stage 6: Watopia" in season.page("index.html")
         assert status(2027, 2, 15, 16) == (False, True, False)
+        assert "All 7 stages are closed" in season.page("index.html")
+        assert "Stage 6: Watopia" not in season.page("index.html")
         assert status(2027, 2, 16, 15, 59) == (False, True, False)
-        assert "PROVISIONAL" in season.page("gc.html").split("<script>")[0]
+        assert ">Provisional<" in season.page("gc.html").split("<script>")[0]
         assert status(2027, 2, 16, 16, 1) == (False, True, True)
         assert "Final results (unofficial)" in season.page("index.html")
-        assert "PROVISIONAL</span>" not in season.page("gc.html").split("<script>")[0]
+        assert ">Provisional<" not in season.page("gc.html").split("<script>")[0]
 
 
 class TestRemovedResults:

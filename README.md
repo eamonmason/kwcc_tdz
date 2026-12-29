@@ -21,7 +21,6 @@ A Python-based web application to track KWCC cycling club's internal Tour de Zwi
 
 ### Known Limitations
 
-- **Rider Avatars**: ZwiftPower profile images cannot be automatically downloaded due to access restrictions on their CDN (HTTP 403). The website templates include avatar placeholders that will hide gracefully if images are unavailable.
 
 ## Handicap System
 
@@ -89,7 +88,8 @@ The system calculates a separate Women's General Classification alongside the st
 
 - **Combined Groups**: Women riders from both Group A and Group B compete together in Women's GC
 - **Filtering**: Results are filtered by gender (`gender == "F"` in rider data)
-- **Same Rules**: Women's GC uses the same totals as the Group A and B standings, so a missed stage takes the slowest time of the whole group
+- **Same Stages**: Only stages that both groups have ridden count, so that every total is for the same stages. If all the women are in one group, every stage it has ridden counts
+- **Missed Stages**: A missed stage takes the slowest time of the rider's whole group
 - **Display**:
   - Top 10 shown on home page with link to full standings
   - Complete Women's GC standings shown on GC page for each stage

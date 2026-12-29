@@ -2,75 +2,69 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
     <meta name="page-version" content="{{ page_version }}">
     <title>{% block title %}KWCC {{ tour_name }}{% endblock %} (unofficial)</title>
-    <link rel="stylesheet" href="{{ url_prefix|default('') }}css/styles.css">
-    {% block extra_head %}{% endblock %}
+    <link rel="icon" href="{{ assets }}/images/jersey.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="{{ assets }}/css/styles.css">
 </head>
-<body data-root="{{ url_prefix|default('') }}" data-poll-seconds="{{ poll_seconds }}">
+{% set here = here|default("") %}
+<body data-root="{{ url_prefix }}" data-poll-seconds="{{ poll_seconds }}" data-design="{{ design }}">
     <header class="site-header">
         <div class="container">
-            <h1 class="site-title">
-                <a href="{{ url_prefix|default('') }}index.html">KWCC {{ tour_name }}</a>
-            </h1>
-            <nav class="main-nav">
+            <h1><a href="{{ url_prefix }}index.html">KWCC {{ tour_name }}</a></h1>
+            <nav aria-label="Main">
                 <ul>
-                    <li><a href="{{ url_prefix|default('') }}index.html">Home</a></li>
-                    <li><a href="{{ url_prefix|default('') }}gc.html">GC Standings</a></li>
-                    <li><a href="{{ url_prefix|default('') }}stats.html">Stats</a></li>
-                    {% for stage_num in stage_order %}
-                    <li><a href="{{ url_prefix|default('') }}stage_{{ stage_num }}.html">Stage {{ stage_num }}</a></li>
+                    {% for name, page, link in (
+                        ("Home", "home", "index.html"),
+                        ("Standings", "standings", "gc.html"),
+                        ("Stages", "stages", "stage_" ~ stages_link ~ ".html"),
+                        ("Stats", "stats", "stats.html"),
+                    ) %}
+                    <li><a href="{{ url_prefix }}{{ link }}"{% if here == page %} aria-current="{{ 'true' if page == 'stages' else 'page' }}"{% endif %}>{{ name }}</a></li>
                     {% endfor %}
-                    {% if available_years and available_years|length > 1 %}
-                    <li class="dropdown">
-                        <span class="dropdown-toggle">Archives ▼</span>
-                        <ul class="dropdown-menu">
-                            {% for year in available_years %}
-                            <li><a href="/archive/tdz-{{ year }}/index.html">{{ year }}</a></li>
-                            {% endfor %}
-                        </ul>
-                    </li>
-                    {% endif %}
                 </ul>
             </nav>
+            <p class="live" id="live-status"></p>
         </div>
     </header>
-
-    <div class="unofficial-banner">
-        <strong>Unofficial live results.</strong>
-        The official results are at <a href="https://tdz.kwcc.uk/">tdz.kwcc.uk</a>.
-        Handicaps are worked out differently there, so times and positions may not match.
+    <div class="unofficial">
+        <div class="container">
+            Unofficial. Official results are at <a href="https://tdz.kwcc.uk/">tdz.kwcc.uk</a>.
+            <span class="wide-only">Handicaps are worked out differently there, so times and places may not match.</span>
+        </div>
     </div>
-
     {% if is_mock_data %}
-    <div class="mock-data-banner">
-        ⚠️ MOCK DATA - This is sample data for testing purposes. Real ZwiftPower data not loaded.
+    <div class="mock-data">
+        <div class="container"><strong>Made-up results.</strong> These riders and times are not real.</div>
     </div>
     {% endif %}
+    <div class="late-bar" id="late-bar" hidden></div>
+    {# Read out by screen readers, so it changes only when there is news #}
+    <p class="visually-hidden" id="live-news" role="status"></p>
 
-    <p class="live-status" id="live-status" role="status"></p>
-
-    <main class="main-content">
-        <div class="container">
-            {% block content %}{% endblock %}
-        </div>
+    <main>
+        {% block content %}{% endblock %}
     </main>
 
     <footer class="site-footer">
         <div class="container">
-            {% if is_provisional %}
-            <p><span class="provisional-badge">PROVISIONAL</span></p>
-            {% endif %}
-            <p class="footer-links">
-                <a href="https://zwiftpower.com" target="_blank">ZwiftPower</a> |
-                <a href="https://www.zwift.com/tour-de-zwift" target="_blank">Tour de Zwift</a>
-            </p>
+            <p>These results are unofficial. Handicaps are worked out differently on the official site, so times and places may not match.</p>
+            <ul>
+                <li><a href="https://tdz.kwcc.uk/">Official results</a></li>
+                <li><a href="https://zwiftpower.com">ZwiftPower</a></li>
+                <li><a href="https://www.zwift.com/tour-de-zwift">Tour de Zwift</a></li>
+                {% if available_years|length > 1 %}
+                {% for year in available_years %}
+                <li><a href="/archive/tdz-{{ year }}/index.html">{{ year }} results</a></li>
+                {% endfor %}
+                {% endif %}
+            </ul>
         </div>
     </footer>
 
     {% block extra_scripts %}{% endblock %}
-    <script src="{{ url_prefix|default('') }}js/live.js"></script>
+    <script src="{{ assets }}/js/live.js"></script>
 </body>
 </html>

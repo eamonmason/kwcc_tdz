@@ -1,531 +1,124 @@
 {% extends "base.html" %}
+{% import "_parts.html" as parts with context %}
+{% set here = "stages" %}
 
-{% block title %}Stage {{ stage_number }} - {{ stage_name }} | KWCC {{ tour_name }}{% endblock %}
+{% block title %}Stage {{ stage_number }}: {{ stage_name }}, KWCC {{ tour_name }}{% endblock %}
 
-{% block extra_head %}
-<style>
-    .sortable { cursor: pointer; user-select: none; }
-    .sortable:hover { background-color: rgba(0,0,0,0.05); }
-    .sortable::after { content: ' ⇅'; opacity: 0.3; }
-    .sortable.asc::after { content: ' ↑'; opacity: 1; }
-    .sortable.desc::after { content: ' ↓'; opacity: 1; }
-    .penalty-indicator { color: #dc3545; font-weight: bold; }
-    .penalty-row { background-color: rgba(220, 53, 69, 0.05); }
-    .guest-indicator {
-        display: inline-block;
-        margin-left: 0.3rem;
-        padding: 0.1rem 0.4rem;
-        background: #6c757d;
-        color: white;
-        font-size: 0.7rem;
-        border-radius: 3px;
-        font-weight: 600;
-        text-transform: uppercase;
-    }
-
-    .guest-filter {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        margin-bottom: 1rem;
-        padding: 0.75rem;
-        background: #f8f9fa;
-        border-radius: 4px;
-    }
-
-    .guest-filter input[type="checkbox"] {
-        width: 18px;
-        height: 18px;
-        cursor: pointer;
-    }
-
-    .guest-filter label {
-        cursor: pointer;
-        user-select: none;
-        margin: 0;
-    }
-
-    tr.guest-row.hidden {
-        display: none;
-    }
-
-    /* Course info styles */
-    .course-info {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 1rem;
-        margin: 1rem 0;
-    }
-    .course-card {
-        background: #f8f9fa;
-        border: 1px solid #dee2e6;
-        border-radius: 8px;
-        padding: 1rem;
-        flex: 1;
-        min-width: 280px;
-    }
-    .course-card.multi-course {
-        border-left: 4px solid #007bff;
-    }
-    .course-header {
-        display: flex;
-        align-items: baseline;
-        gap: 0.5rem;
-        margin-bottom: 0.5rem;
-    }
-    .course-option {
-        background: #007bff;
-        color: white;
-        padding: 0.2rem 0.5rem;
-        border-radius: 4px;
-        font-weight: bold;
-        font-size: 0.9rem;
-    }
-    .course-route {
-        font-size: 1.1rem;
-        font-weight: 600;
-    }
-    .course-stats {
-        color: #6c757d;
-        font-size: 0.9rem;
-        margin-bottom: 0.75rem;
-    }
-    .course-stats span {
-        margin-right: 1rem;
-    }
-    .course-links {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.5rem;
-        margin-bottom: 0.75rem;
-    }
-    .course-link {
-        display: inline-block;
-        padding: 0.3rem 0.6rem;
-        background: #e9ecef;
-        border-radius: 4px;
-        color: #007bff;
-        text-decoration: none;
-        font-size: 0.85rem;
-    }
-    .course-link:hover {
-        background: #dee2e6;
-        text-decoration: underline;
-    }
-    .course-penalties {
-        font-size: 0.85rem;
-        padding-top: 0.5rem;
-        border-top: 1px solid #dee2e6;
-    }
-    .course-penalties ul {
-        margin: 0.25rem 0 0 1.2rem;
-        padding: 0;
-    }
-    .course-penalties li {
-        color: #dc3545;
-    }
-    .course-penalties.no-penalties {
-        color: #28a745;
-    }
-</style>
-{% endblock %}
-
-{% block content %}
-<div class="stage-header">
-    <nav class="stage-nav">
-        {% if prev_stage %}
-        <a href="stage_{{ prev_stage }}.html" class="nav-prev">&larr; Stage {{ prev_stage }}</a>
-        {% endif %}
-        {% if next_stage %}
-        <a href="stage_{{ next_stage }}.html" class="nav-next">Stage {{ next_stage }} &rarr;</a>
-        {% endif %}
-    </nav>
-
-    <h2>Stage {{ stage_number }}: {{ stage_name }}</h2>
-
-    {% if courses and courses|length > 0 %}
-    <div class="course-info">
-        {% for course in courses %}
-        <div class="course-card{% if courses|length > 1 %} multi-course{% endif %}">
-            <div class="course-header">
-                <span class="course-option">Option {{ course.option_letter }}</span>
-                <span class="course-route">{{ course.route }}</span>
-            </div>
-            <div class="course-stats">
-                <span class="distance">{{ course.distance_km }}km</span>
-                <span class="elevation">{{ course.elevation_m }}m elevation</span>
-            </div>
-            <div class="course-links">
-                {% if course.zwiftinsider_url %}
-                <a href="{{ course.zwiftinsider_url }}" target="_blank" rel="noopener" class="course-link">
-                    Route Info (Zwiftinsider)
-                </a>
-                {% endif %}
-            </div>
-            {% if course.has_penalties %}
-            <div class="course-penalties">
-                <strong>Penalty Events:</strong>
-                <ul>
-                    {% for penalty in course.penalty_events %}
-                    <li>{{ penalty.description }}</li>
-                    {% endfor %}
-                </ul>
-            </div>
-            {% else %}
-            <div class="course-penalties no-penalties">
-                <span>No time penalties for this course</span>
-            </div>
-            {% endif %}
-        </div>
-        {% endfor %}
-    </div>
+{% macro results_table(id, title, results) %}
+<section class="standings" id="{{ id }}">
+    {% if results %}
+    <table class="sortable-table" id="table-{{ id }}">
+        <caption>{{ title }}</caption>
+        <thead>
+            <tr>
+                <th scope="col" class="position sortable" data-sort="position" data-type="number"><button type="button">Place</button></th>
+                <th scope="col" class="sortable" data-sort="rider_name" data-type="string"><button type="button">Rider</button></th>
+                <th scope="col" class="figure">Time</th>
+                <th scope="col" class="figure">Gap</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for result in results %}
+            <tr{% if result.position == 1 %} class="first"{% endif %}
+                data-position="{{ result.position }}"
+                data-rider_name="{{ result.rider_name }}"
+                data-time="{{ result.stage_time_seconds }}"
+                data-rider-id="{{ result.rider_id }}"
+                data-guest="{{ 'true' if result.guest else 'false' }}">
+                <td class="position">{{ parts.place(result.position) }}</td>
+                <th scope="row" class="rider-name">
+                    {{ parts.rider(result.rider_name, result.handicap_group, result.guest) }}
+                    {% if result.rider_id in unsettled %}
+                    <span class="sub provisional-time">Provisional</span>
+                    {% endif %}
+                    {% if result.has_penalty %}
+                    <span class="sub penalty">Penalty{{ ": " ~ result.penalty_reason if result.penalty_reason }}</span>
+                    {% endif %}
+                </th>
+                <td class="figure time">
+                    {% if result.event_id %}
+                    <a href="https://zwiftpower.com/events.php?zid={{ result.event_id }}">{{ result.stage_time_display }}</a>
+                    {% else %}
+                    {{ result.stage_time_display }}
+                    {% endif %}
+                    {% if result.has_penalty %}
+                    <span class="sub">{{ result.raw_time_display }} + {{ result.penalty_seconds|duration }}</span>
+                    {% endif %}
+                </td>
+                <td class="figure gap">{{ result.gap_display }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
     {% else %}
-    <div class="stage-details">
-        <span class="route">{{ route }}</span>
-        <span class="distance">{{ distance_km }}km</span>
-        <span class="elevation">{{ elevation_m }}m elevation</span>
-    </div>
-    {% endif %}
-
-    {% if is_provisional %}
-    <div class="status-banner provisional">
-        <span class="status-icon">&#9888;</span>
-        Provisional Results
-    </div>
-    {% endif %}
-</div>
-
-<div class="guest-filter">
-    <input type="checkbox" id="global-show-guests" checked>
-    <label for="global-show-guests">Show guest riders</label>
-</div>
-
-<div class="stage-results">
-    <section class="group-results" id="group-a">
-        <h3>Group A Results</h3>
-        {% if group_a_results %}
-        <div class="table-wrapper">
-            <table class="results-table sortable-table" id="table-group-a">
-                <thead>
-                    <tr>
-                        <th class="sortable" data-sort="position" data-type="number">Pos</th>
-                        <th class="sortable" data-sort="rider_name" data-type="string">Rider</th>
-                        <th class="sortable" data-sort="stage_time_seconds" data-type="number">Stage Time</th>
-                        <th class="sortable" data-sort="gap_to_leader" data-type="number">Gap</th>
-                        <th class="sortable" data-sort="handicap_group" data-type="string">Handicap</th>
-                        <th class="sortable" data-sort="raw_time_seconds" data-type="number">Raw Time</th>
-                        <th class="sortable" data-sort="penalty_seconds" data-type="number">Penalty</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for result in group_a_results %}
-                    <tr class="{% if result.position <= 3 %}top-three{% endif %}{% if result.has_penalty %} penalty-row{% endif %}{% if result.guest %} guest-row{% endif %}"
-                        data-position="{{ result.position }}"
-                        data-rider_name="{{ result.rider_name }}"
-                        data-stage_time_seconds="{{ result.stage_time_seconds }}"
-                        data-time="{{ result.stage_time_seconds }}"
-                        data-rider-id="{{ result.rider_id }}"
-                        data-gap_to_leader="{{ result.gap_to_leader }}"
-                        data-handicap_group="{{ result.handicap_group }}"
-                        data-raw_time_seconds="{{ result.raw_time_seconds }}"
-                        data-penalty_seconds="{{ result.penalty_seconds }}"
-                        data-guest="{{ 'true' if result.guest else 'false' }}">
-                        <td class="position">
-                            {% if result.position == 1 %}
-                            <span class="medal gold">&#129351;</span>
-                            {% elif result.position == 2 %}
-                            <span class="medal silver">&#129352;</span>
-                            {% elif result.position == 3 %}
-                            <span class="medal bronze">&#129353;</span>
-                            {% else %}
-                            {{ result.position }}
-                            {% endif %}
-                        </td>
-                        <td class="rider-name">
-                            {{ result.rider_name }}
-                            {% if result.guest %}
-                            <span class="guest-indicator" title="Guest rider (non-club member)">Guest</span>
-                            {% endif %}
-                            {% if result.rider_id in unsettled %}
-                            <span class="provisional-time" title="ZwiftPower can still correct this time, up to 12 hours after the event starts">Provisional</span>
-                            {% endif %}
-                            {% if result.has_penalty %}
-                            <span class="penalty-indicator" title="{{ result.penalty_reason }}">*</span>
-                            {% endif %}
-                        </td>
-                        <td class="time stage-time"><strong>{{ result.stage_time_display }}</strong></td>
-                        <td class="gap">{{ result.gap_display }}</td>
-                        <td class="handicap">{{ result.handicap_group }}</td>
-                        <td class="time raw-time">
-                            {% if result.event_id %}
-                            <a href="https://zwiftpower.com/events.php?zid={{ result.event_id }}" target="_blank" title="View event on ZwiftPower">
-                                {{ result.raw_time_display }}
-                            </a>
-                            {% else %}
-                            {{ result.raw_time_display }}
-                            {% endif %}
-                        </td>
-                        <td class="time penalty {% if result.has_penalty %}penalty-indicator{% endif %}">
-                            {{ result.penalty_display }}
-                            {% if result.penalty_reason %}
-                            <span class="penalty-tooltip" title="{{ result.penalty_reason }}">&#9432;</span>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        <p class="results-count">{{ group_a_results|length }} riders completed</p>
-        {% else %}
-        <p class="no-results">No results yet for Group A</p>
-        {% endif %}
-    </section>
-
-    <section class="group-results" id="group-b">
-        <h3>Group B Results</h3>
-        {% if group_b_results %}
-        <div class="table-wrapper">
-            <table class="results-table sortable-table" id="table-group-b">
-                <thead>
-                    <tr>
-                        <th class="sortable" data-sort="position" data-type="number">Pos</th>
-                        <th class="sortable" data-sort="rider_name" data-type="string">Rider</th>
-                        <th class="sortable" data-sort="stage_time_seconds" data-type="number">Stage Time</th>
-                        <th class="sortable" data-sort="gap_to_leader" data-type="number">Gap</th>
-                        <th class="sortable" data-sort="handicap_group" data-type="string">Handicap</th>
-                        <th class="sortable" data-sort="raw_time_seconds" data-type="number">Raw Time</th>
-                        <th class="sortable" data-sort="penalty_seconds" data-type="number">Penalty</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for result in group_b_results %}
-                    <tr class="{% if result.position <= 3 %}top-three{% endif %}{% if result.has_penalty %} penalty-row{% endif %}{% if result.guest %} guest-row{% endif %}"
-                        data-position="{{ result.position }}"
-                        data-rider_name="{{ result.rider_name }}"
-                        data-stage_time_seconds="{{ result.stage_time_seconds }}"
-                        data-time="{{ result.stage_time_seconds }}"
-                        data-rider-id="{{ result.rider_id }}"
-                        data-gap_to_leader="{{ result.gap_to_leader }}"
-                        data-handicap_group="{{ result.handicap_group }}"
-                        data-raw_time_seconds="{{ result.raw_time_seconds }}"
-                        data-penalty_seconds="{{ result.penalty_seconds }}"
-                        data-guest="{{ 'true' if result.guest else 'false' }}">
-                        <td class="position">
-                            {% if result.position == 1 %}
-                            <span class="medal gold">&#129351;</span>
-                            {% elif result.position == 2 %}
-                            <span class="medal silver">&#129352;</span>
-                            {% elif result.position == 3 %}
-                            <span class="medal bronze">&#129353;</span>
-                            {% else %}
-                            {{ result.position }}
-                            {% endif %}
-                        </td>
-                        <td class="rider-name">
-                            {{ result.rider_name }}
-                            {% if result.guest %}
-                            <span class="guest-indicator" title="Guest rider (non-club member)">Guest</span>
-                            {% endif %}
-                            {% if result.rider_id in unsettled %}
-                            <span class="provisional-time" title="ZwiftPower can still correct this time, up to 12 hours after the event starts">Provisional</span>
-                            {% endif %}
-                            {% if result.has_penalty %}
-                            <span class="penalty-indicator" title="{{ result.penalty_reason }}">*</span>
-                            {% endif %}
-                        </td>
-                        <td class="time stage-time"><strong>{{ result.stage_time_display }}</strong></td>
-                        <td class="gap">{{ result.gap_display }}</td>
-                        <td class="handicap">{{ result.handicap_group }}</td>
-                        <td class="time raw-time">
-                            {% if result.event_id %}
-                            <a href="https://zwiftpower.com/events.php?zid={{ result.event_id }}" target="_blank" title="View event on ZwiftPower">
-                                {{ result.raw_time_display }}
-                            </a>
-                            {% else %}
-                            {{ result.raw_time_display }}
-                            {% endif %}
-                        </td>
-                        <td class="time penalty {% if result.has_penalty %}penalty-indicator{% endif %}">
-                            {{ result.penalty_display }}
-                            {% if result.penalty_reason %}
-                            <span class="penalty-tooltip" title="{{ result.penalty_reason }}">&#9432;</span>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        <p class="results-count">{{ group_b_results|length }} riders completed</p>
-        {% else %}
-        <p class="no-results">No results yet for Group B</p>
-        {% endif %}
-    </section>
-
-    {% if women_results %}
-    <section id="women-results" class="results-section">
-        <h3>Women's Results</h3>
-        <div class="table-wrapper">
-            <table class="results-table sortable-table" id="table-women" data-default-sort="position" data-default-order="asc">
-                <thead>
-                    <tr>
-                        <th class="sortable" data-sort="position" data-type="number">Pos</th>
-                        <th class="sortable" data-sort="rider_name" data-type="string">Rider</th>
-                        <th class="sortable" data-sort="stage_time_seconds" data-type="number">Stage Time</th>
-                        <th class="sortable" data-sort="gap_to_leader" data-type="number">Gap</th>
-                        <th class="sortable" data-sort="handicap_group" data-type="string">Handicap</th>
-                        <th class="sortable" data-sort="raw_time_seconds" data-type="number">Raw Time</th>
-                        <th class="sortable" data-sort="penalty_seconds" data-type="number">Penalty</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for result in women_results %}
-                    <tr class="{% if result.position <= 3 %}top-three{% endif %}{% if result.has_penalty %} penalty-row{% endif %}{% if result.guest %} guest-row{% endif %}"
-                        data-position="{{ result.position }}"
-                        data-rider_name="{{ result.rider_name }}"
-                        data-stage_time_seconds="{{ result.stage_time_seconds }}"
-                        data-time="{{ result.stage_time_seconds }}"
-                        data-rider-id="{{ result.rider_id }}"
-                        data-gap_to_leader="{{ result.gap_to_leader }}"
-                        data-handicap_group="{{ result.handicap_group }}"
-                        data-raw_time_seconds="{{ result.raw_time_seconds }}"
-                        data-penalty_seconds="{{ result.penalty_seconds }}"
-                        data-guest="{{ 'true' if result.guest else 'false' }}">
-                        <td class="position">
-                            {% if result.position == 1 %}
-                            <span class="medal gold">&#129351;</span>
-                            {% elif result.position == 2 %}
-                            <span class="medal silver">&#129352;</span>
-                            {% elif result.position == 3 %}
-                            <span class="medal bronze">&#129353;</span>
-                            {% else %}
-                            {{ result.position }}
-                            {% endif %}
-                        </td>
-                        <td class="rider-name">
-                            {{ result.rider_name }}
-                            {% if result.guest %}
-                            <span class="guest-indicator" title="Guest rider (non-club member)">Guest</span>
-                            {% endif %}
-                            {% if result.rider_id in unsettled %}
-                            <span class="provisional-time" title="ZwiftPower can still correct this time, up to 12 hours after the event starts">Provisional</span>
-                            {% endif %}
-                            {% if result.has_penalty %}
-                            <span class="penalty-indicator" title="{{ result.penalty_reason }}">*</span>
-                            {% endif %}
-                        </td>
-                        <td class="time stage-time"><strong>{{ result.stage_time_display }}</strong></td>
-                        <td class="gap">{{ result.gap_display }}</td>
-                        <td class="handicap">{{ result.handicap_group }}</td>
-                        <td class="time raw-time">
-                            {% if result.event_id %}
-                            <a href="https://zwiftpower.com/events.php?zid={{ result.event_id }}" target="_blank" title="View event on ZwiftPower">
-                                {{ result.raw_time_display }}
-                            </a>
-                            {% else %}
-                            {{ result.raw_time_display }}
-                            {% endif %}
-                        </td>
-                        <td class="time penalty {% if result.has_penalty %}penalty-indicator{% endif %}">
-                            {{ result.penalty_display }}
-                            {% if result.penalty_reason %}
-                            <span class="penalty-tooltip" title="{{ result.penalty_reason }}">&#9432;</span>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        <p class="results-count">{{ women_results|length }} riders completed</p>
-    </section>
-    {% endif %}
-
-    {% if uncategorized_results %}
-    <section class="group-results" id="uncategorized">
-        <h3>Uncategorized Riders</h3>
-        <p class="info-text" style="color: #6c757d; font-size: 0.9rem; margin-bottom: 1rem;">
-            These riders have not been assigned a handicap group and are not included in GC standings.
-        </p>
-        <div class="table-wrapper">
-            <table class="results-table sortable-table" id="table-uncategorized">
-                <thead>
-                    <tr>
-                        <th class="sortable" data-sort="position" data-type="number">Pos</th>
-                        <th class="sortable" data-sort="rider_name" data-type="string">Rider</th>
-                        <th class="sortable" data-sort="raw_time_seconds" data-type="number">Raw Time</th>
-                        <th class="sortable" data-sort="penalty_seconds" data-type="number">Penalty</th>
-                        <th class="sortable" data-sort="adjusted_time_seconds" data-type="number">Adjusted Time</th>
-                        <th class="sortable" data-sort="gap_to_leader" data-type="number">Gap</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for result in uncategorized_results %}
-                    <tr class="{% if result.has_penalty %} penalty-row{% endif %}{% if result.guest %} guest-row{% endif %}"
-                        data-guest="{{ 'true' if result.guest else 'false' }}"
-                        data-time="{{ result.stage_time_seconds }}"
-                        data-rider-id="{{ result.rider_id }}"
-                        data-position="{{ result.position }}"
-                        data-rider_name="{{ result.rider_name }}"
-                        data-raw_time_seconds="{{ result.raw_time_seconds }}"
-                        data-penalty_seconds="{{ result.penalty_seconds }}"
-                        data-adjusted_time_seconds="{{ result.adjusted_time_seconds }}"
-                        data-gap_to_leader="{{ result.gap_to_leader }}">
-                        <td class="position">{{ result.position }}</td>
-                        <td class="rider-name">
-                            {{ result.rider_name }}
-                            {% if result.guest %}
-                            <span class="guest-indicator" title="Guest rider (non-club member)">Guest</span>
-                            {% endif %}
-                            {% if result.rider_id in unsettled %}
-                            <span class="provisional-time" title="ZwiftPower can still correct this time, up to 12 hours after the event starts">Provisional</span>
-                            {% endif %}
-                            {% if result.has_penalty %}
-                            <span class="penalty-indicator" title="{{ result.penalty_reason }}">*</span>
-                            {% endif %}
-                        </td>
-                        <td class="time raw-time">
-                            {% if result.event_id %}
-                            <a href="https://zwiftpower.com/events.php?zid={{ result.event_id }}" target="_blank" title="View event on ZwiftPower">
-                                {{ result.raw_time_display }}
-                            </a>
-                            {% else %}
-                            {{ result.raw_time_display }}
-                            {% endif %}
-                        </td>
-                        <td class="time penalty {% if result.has_penalty %}penalty-indicator{% endif %}">
-                            {{ result.penalty_display }}
-                            {% if result.penalty_reason %}
-                            <span class="penalty-tooltip" title="{{ result.penalty_reason }}">&#9432;</span>
-                            {% endif %}
-                        </td>
-                        <td class="time adjusted-time"><strong>{{ result.adjusted_time_display }}</strong></td>
-                        <td class="gap">{{ result.gap_display }}</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        <p class="results-count">{{ uncategorized_results|length }} riders completed</p>
-    </section>
-    {% endif %}
-</div>
-
-<section class="penalty-legend">
-    <h4>Scoring Information</h4>
-    <p>
-        <strong>Stage Time</strong> = Raw Time + Penalty (used for stage positions)<br>
-        <strong>GC Time</strong> = the total of your Stage Times + your Handicap, added once<br>
-        Only group rides count. Races do not
-    </p>
-    {% if has_penalty_events %}
-    <p>
-        <span class="penalty-indicator">*</span> indicates riders who rode a penalty event.
-        See course details above for specific penalty times.
-    </p>
+    <h3>{{ title }}</h3>
+    <p class="empty">No results yet</p>
     {% endif %}
 </section>
+{% endmacro %}
+
+{% block content %}
+{% call parts.scene(stage_name, "stage-hero") %}
+    <h2>Stage {{ stage_number }}: {{ stage_name }}</h2>
+    {% for course in courses %}
+    <p class="route">{{ course.route }}</p>
+    <p>{{ course.distance_km }} km with {{ course.elevation_m }} m of climbing</p>
+    {% else %}
+    <p class="route">{{ route }}</p>
+    <p>{{ distance_km }} km with {{ elevation_m }} m of climbing</p>
+    {% endfor %}
+    {% if stage and stage.is_active %}
+    <p><strong>Open</strong> until {{ stage.end_datetime|clock_day }}</p>
+    {% elif stage and stage.is_upcoming %}
+    <p><strong>Opens</strong> at {{ stage.start_datetime|clock_day }}</p>
+    {% elif stage %}
+    <p><strong>Finished.</strong> {{ riders }} rider{{ "" if riders == 1 else "s" }} rode it</p>
+    {% endif %}
+    <nav class="steps" aria-label="Stages">
+        {% for number in stage_order %}
+        <a href="stage_{{ number }}.html"{% if number == stage_number %} aria-current="page"{% endif %}><span><span class="visually-hidden">Stage</span> {{ number }}</span></a>
+        {% endfor %}
+    </nav>
+{% endcall %}
+
+<div class="container">
+    {% if riders or not (stage and stage.is_upcoming) %}
+    <section class="block">
+        <h2>Results</h2>
+        {% if is_provisional %}
+        <p class="note">Provisional. Times can still change until a day after the stage closes.</p>
+        {% endif %}
+        {{ parts.guest_filter() }}
+        <div class="three">
+            {{ results_table("group-a", "Group A", group_a_results) }}
+            {{ results_table("group-b", "Group B", group_b_results) }}
+            {{ results_table("women-results", "Women", women_results) }}
+        </div>
+        {% if uncategorized_results %}
+        <div class="three">
+            {{ results_table("uncategorized", "No group yet", uncategorized_results) }}
+        </div>
+        <p class="note">These riders have no handicap group, so they are not in the overall standings.</p>
+        {% endif %}
+    </section>
+    {% endif %}
+
+    <section class="block">
+        <h2>How this stage is scored</h2>
+        <ul class="facts">
+            {% for course in courses %}
+            <li>Only category {{ course.option_letter }} group rides count, because they are on this route. Races do not count.</li>
+            {% if course.penalty_events %}
+            <li>{{ course.penalty_events|penalty_rule }}</li>
+            {% endif %}
+            {% endfor %}
+            <li>Your fastest ride counts, before any penalty. Handicaps are added to your overall total, not to stage times.</li>
+            {% for course in courses if course.zwiftinsider_url %}
+            <li><a href="{{ course.zwiftinsider_url }}">{{ course.route }} on Zwift Insider</a> has a map and the route profile.</li>
+            {% endfor %}
+        </ul>
+    </section>
+</div>
 {% endblock %}
 
 {% block extra_scripts %}
@@ -538,6 +131,11 @@ function sortTable(table, key, ascending) {
     headers.forEach(header => {
         header.classList.toggle('asc', header.dataset.sort === key && ascending);
         header.classList.toggle('desc', header.dataset.sort === key && !ascending);
+        if (header.dataset.sort === key) {
+            header.setAttribute('aria-sort', ascending ? 'ascending' : 'descending');
+        } else {
+            header.removeAttribute('aria-sort');
+        }
     });
     const value = row => isNumber ? parseFloat(row.dataset[key]) || 0 : row.dataset[key];
     const tbody = table.querySelector('tbody');

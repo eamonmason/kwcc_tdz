@@ -280,6 +280,54 @@ class TestGC:
         group_a = calculate_gc_standings(a, "A", ["1a", "1b"])
         assert ("Cat", 5600) in [(n, t) for n, _, t, _ in table(group_a)]
 
+    def test_women_are_compared_only_on_stages_both_groups_have_ridden(self) -> None:
+        a = stages(s1a={"Ann": 3000}, s1b={"Ann": 1700, "Cat": 1800})
+        b = stages(s1b={"Di": 2400})
+        women = calculate_women_gc_standings(a, b, [])
+        # 1b alone: Ann 1700 + 0, Cat 1800 + 300, Di 2400 + 900. Cat has yet to ride
+        # 1a, but it is left out, so she is ranked
+        assert table(women) == [
+            ("Ann", 1, 1700, 0),
+            ("Cat", 2, 2100, 400),
+            ("Di", 3, 3300, 1600),
+        ]
+        assert women.left_out == ["1a"]
+        # Her own group's standings still count both
+        group_a = calculate_gc_standings(a, "A", [])
+        assert table(group_a) == [("Ann", 1, 4700, 0)]
+
+        b["1a"] = [result("Di", "1a", 3600)]
+        women = calculate_women_gc_standings(a, b, [])
+        assert table(women) == [("Ann", 1, 4700, 0), ("Di", 2, 6900, 2200)]
+        assert women.left_out == []
+
+    def test_women_with_no_stage_in_common_are_not_ranked(self) -> None:
+        a, b = stages(s1a={"Ann": 3000}), stages(s1b={"Di": 1900})
+        women = calculate_women_gc_standings(a, b, [])
+        assert women.standings == []
+        assert women.left_out == ["1a", "1b"]
+
+    def test_women_in_one_group_count_every_stage_it_has_ridden(self) -> None:
+        a = stages(s1a={"Ann": 3000}, s1b={"Ann": 1700, "Cat": 1800})
+        b = stages(s1b={})
+        # A man, or a rider with no handicap group, does not bring in the other group
+        b["1b"] = [
+            result("Ed", "1b", 1900, field={"Ed": ("B4", "M", False)}),
+            result("Una", "1b", 1500),
+        ]
+        women = calculate_women_gc_standings(a, b, ["1a", "1b"])
+        # Cat takes Ann's 3000 for 1a
+        assert table(women) == [("Ann", 1, 4700, 0), ("Cat", 2, 5100, 400)]
+        assert women.left_out == []
+
+    def test_a_guest_who_is_not_shown_does_not_bring_in_the_other_group(self) -> None:
+        a = stages(s1a={"Ann": 3000}, s1b={"Ann": 1700})
+        guest: Field = {"Gia": ("B4", "F", True)}
+        b = {"1b": [result("Gia", "1b", 1900, field=guest)]}
+        assert table(calculate_women_gc_standings(a, b, [])) == [("Ann", 1, 4700, 0)]
+        both = calculate_women_gc_standings(a, b, [], include_guests=True)
+        assert table(both) == [("Ann", 1, 1700, 0), ("Gia", 2, 1900, 200)]
+
 
 class TestPenaltyTimes:
     EVENTS = TourConfig().stages[0].courses[0].penalty_events
@@ -460,7 +508,7 @@ class TestBrowserRanking:
         const positions = rankTable(table, guests);
         return rows.map(r => [
             r.id, positions[r.id] ?? null, r.cells['.gap'].textContent ?? null,
-            r.classList.contains('hidden'),
+            r.classList.contains('guest-hidden'),
         ]);
     };
     console.log(JSON.stringify([show(true), show(false)]));

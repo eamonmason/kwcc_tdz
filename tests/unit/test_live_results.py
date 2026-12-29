@@ -2,13 +2,16 @@
 
 import json
 from datetime import timedelta
+from pathlib import Path
 
 import httpx
 import pytest
 from botocore.exceptions import ClientError
 from bs4 import BeautifulSoup, Tag
 
+from src.generator import WebsiteGenerator
 from src.json_types import JsonObject
+from src.lambda_handlers import processor
 from src.models.site_state import Change
 from src.persistence.locking import run_lock
 from src.processor.changes import describe_change, ordinal
@@ -194,6 +197,50 @@ class TestPagesUpdate:
             assert isinstance(mark, Tag)
             assert mark["content"] == version
 
+    def test_pages_use_the_assets_of_their_own_design(
+        self, season: Season, tmp_path: Path
+    ) -> None:
+        season.run(2027, 1, 5, 20, 3)
+        page = BeautifulSoup(season.page("index.html"), "lxml")
+        links = [tag["href"] for tag in page.select('link[rel="stylesheet"]')]
+        links += [tag["src"] for tag in page.select("script[src]")]
+        assert len(links) == 2
+        for link in links:
+            stored = season.s3.head_object(Bucket=SITE, Key=str(link))
+            assert "immutable" in stored["CacheControl"]
+        assert page.body
+        design = WebsiteGenerator(tmp_path / "out").design
+        assert page.body["data-design"] == design
+        assert all(str(link).startswith(f"assets/{design}/") for link in links)
+
+    def test_design_version_changes_with_any_style_or_template(
+        self, tmp_path: Path
+    ) -> None:
+        static, templates = tmp_path / "static", tmp_path / "templates"
+        for folder in (static / "css", templates):
+            folder.mkdir(parents=True)
+        versions = set()
+        for path in (static / "css" / "a.css", templates / "a.html"):
+            for text in ("one", "two"):
+                path.write_text(text)
+                generator = WebsiteGenerator(tmp_path / "out", templates, static)
+                versions.add(generator.design)
+        assert len(versions) == 4
+
+    def test_assets_are_uploaded_first_and_live_json_last(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, season: Season
+    ) -> None:
+        for name in ("a.html", "assets/1/js/live.js", "live.json", "z.html"):
+            path = tmp_path / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(name)
+        keys: list[str] = []
+        monkeypatch.setattr(
+            season.s3, "put_object", lambda **put: keys.append(put["Key"])
+        )
+        processor.upload_directory_to_s3(str(tmp_path), SITE)
+        assert keys == ["assets/1/js/live.js", "a.html", "z.html", "live.json"]
+
     def test_only_changed_files_are_uploaded(self, season: Season) -> None:
         season.set_riders(riders(Ann="A3 F"))
         season.run(2027, 1, 5, 20, 3)
@@ -223,9 +270,9 @@ class TestPagesUpdate:
         season.set_riders(riders(Ann="A3 F"))
         season.zp.add("10", RIDE, START, ("Ann", "B", 3000))
         season.run(2027, 1, 6, 6, 57)
-        assert 'class="provisional-time"' in season.page("stage_1a.html")
+        assert 'provisional-time">Provisional<' in season.page("stage_1a.html")
         season.run(2027, 1, 6, 7, 3)
-        assert 'class="provisional-time"' not in season.page("stage_1a.html")
+        assert 'provisional-time">Provisional<' not in season.page("stage_1a.html")
 
 
 class TestWhatsChanged:
@@ -371,7 +418,7 @@ class TestFindMe:
         assert "1:40 behind Ann" in middle
         # Cat has the same raw time as Ann, and 5 minutes of handicap
         assert "3:20 ahead of Cat" in middle
-        assert "2nd in the women's GC" in middle
+        assert "2nd in the women" in middle
         assert "Leading Group A" in card(season, "Ann")
         assert "Leading Group B" in card(season, "Pat")
 
@@ -386,9 +433,9 @@ class TestFindMe:
         season.zp.add("10", RIDE, START, ("Ann", "B", 3000))
         season.run(2027, 1, 5, 20, 3)
         text = card(season, "Ann")
-        assert "Stage 1a 50:00, 1st" in text
-        assert "Stage 1b Still to ride, by Mon 11 Jan, 16:00" in text
-        assert "Stage 2 Opens Mon 11 Jan" in text
+        assert "Stage 1a 1st 50:00" in text
+        assert "Stage 1b To ride by 11 Jan" in text
+        assert "Stage 2 Opens 11 Jan" in text
         assert card(season, "Bea").startswith("No results yet")
 
     def test_not_yet_ridden_the_open_stage(self, season: Season) -> None:
@@ -401,7 +448,7 @@ class TestFindMe:
         text = card(season, "Ann")
         assert text.startswith("2nd in Group A after Stage 1b")
         assert "Others in your group have ridden Stage 2" in text
-        assert "Stage 1b Missed: takes 28:20" in text
+        assert "Stage 1b Missed 28:20" in text
 
     def test_no_group_yet(self, season: Season) -> None:
         season.set_riders({"riders": [{"name": "Ann", "zwiftpower_id": "Ann"}]})
@@ -409,7 +456,7 @@ class TestFindMe:
         season.run(2027, 1, 5, 20, 3)
         text = card(season, "Ann")
         assert text.startswith("Not in a group yet")
-        assert "Stage 1a 50:00" in text
+        assert "Stage 1a Ridden 50:00" in text
 
     def test_cards_match_the_gc_page(self, season: Season) -> None:
         """Every rider's place and total must be the same on both pages."""

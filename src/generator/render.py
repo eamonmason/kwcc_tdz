@@ -2,16 +2,17 @@
 
 import hashlib
 import shutil
+from calendar import day_name
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from src.generator.my_rider import RiderCard, build_rider_cards
 from src.json_types import JsonObject
-from src.models.penalty import as_utc
-from src.models.result import StageResult
+from src.models.penalty import PenaltyEvent, as_utc
+from src.models.result import StageResult, format_time
 from src.models.rider import RiderRegistry
 from src.models.site_state import SiteState
 from src.models.standings import GCStandings, TourStandings
@@ -37,6 +38,16 @@ RECENT_CHANGES = 6
 OLDER_CHANGES = 24
 # Stands for a page's version until the rest of the page has been written
 VERSION_MARK = "PAGE_VERSION"
+# Holds a folder of styles and scripts for each version of the design
+ASSETS_DIR = "assets"
+# The worlds with a picture in static/images and colours in styles.css. Others have
+# a plain sky
+SCENES = {
+    "Watopia": "watopia",
+    "Richmond": "richmond",
+    "Makuri Islands": "makuri",
+    "France": "france",
+}
 
 
 def create_jinja_env(template_dir: str | Path | None = None) -> Environment:
@@ -62,16 +73,52 @@ def create_jinja_env(template_dir: str | Path | None = None) -> Environment:
     env.filters["count_places"] = count_places
     env.filters["ordinal"] = ordinal
     env.filters["list_stages"] = list_stages
+    env.filters["duration"] = format_time
+    env.filters["scene"] = SCENES.get
+    env.filters["clock_day"] = _format_clock_day
+    env.filters["penalty_rule"] = _describe_penalties
     return env
 
 
-def _format_tour_dates(tour_config: TourConfig) -> str:
-    """Format the tour's date range, e.g. "5 January to 22 February 2026"."""
-    if not tour_config.stages:
-        return str(tour_config.year)
-    start = min(s.start_date for s in tour_config.stages)
-    end = max(s.end_date for s in tour_config.stages)
-    return f"{start.day} {start:%B} to {end.day} {end:%B %Y}"
+def _format_clock(value: datetime | time) -> str:
+    """Write a time as GOV.UK does, such as "4pm" or "4:30pm"."""
+    return f"{value:%-I:%M%p}".replace(":00", "").lower()
+
+
+def _format_clock_day(value: datetime) -> str:
+    """Write a date and time, such as "4pm on Monday 4 January"."""
+    return f"{_format_clock(value)} on {value:%A %-d %B}"
+
+
+def _describe_length(seconds: int) -> str:
+    """Write a length of time in words, such as "1 minute"."""
+    number, unit = (seconds, "second") if seconds % 60 else (seconds // 60, "minute")
+    return f"{number} {unit}{'' if number == 1 else 's'}"
+
+
+def _describe_penalties(events: Sequence[PenaltyEvent]) -> str:
+    """Say which rides have time added, such as "Rides that start at 5pm"."""
+    clocks: dict[tuple[int, int], list[str]] = {}
+    for event in events:
+        clocks.setdefault((event.day_of_week, event.penalty_seconds), []).append(
+            _format_clock(event.event_time_utc)
+        )
+    return " ".join(
+        f"Rides that start at about {' or '.join(starts)} GMT on a {day_name[day]} "
+        f"have {_describe_length(seconds)} added."
+        for (day, seconds), starts in clocks.items()
+    )
+
+
+def _get_design_version(*folders: Path) -> str:
+    """Get a version that changes when any template, style or script does."""
+    version = hashlib.sha256()
+    for folder in folders:
+        for path in sorted(folder.rglob("*")):
+            if path.is_file():
+                version.update(path.relative_to(folder).as_posix().encode())
+                version.update(path.read_bytes())
+    return version.hexdigest()[:12]
 
 
 def _changes_to_show(
@@ -123,7 +170,8 @@ class WebsiteGenerator:
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
-        self.env = create_jinja_env(template_dir)
+        templates = Path(template_dir or Path(__file__).parent / "templates")
+        self.env = create_jinja_env(templates)
 
         if static_dir is None:
             # Default to package static directory
@@ -131,12 +179,19 @@ class WebsiteGenerator:
         else:
             self.static_dir = Path(static_dir)
 
+        # Open pages reload if this changes. Styles and scripts are in a folder named
+        # after it, so that a page never gets an old copy from a cache
+        self.design = _get_design_version(templates, self.static_dir)
+        self.assets = f"{ASSETS_DIR}/{self.design}"
+
         # Tour information for templates
         self.tour_name = tour_name or TourConfig().name
         self.available_years = available_years or []
         self.url_prefix = url_prefix
         self.is_mock_data = is_mock_data
         self.poll_seconds = poll_seconds
+        # The stage page that the menu links to
+        self.stages_link = STAGE_ORDER[0]
         # The version of each page written. Open pages use it to see if they are old
         self.page_versions: dict[str, str] = {}
 
@@ -149,7 +204,10 @@ class WebsiteGenerator:
             "is_mock_data": self.is_mock_data,
             "poll_seconds": self.poll_seconds,
             "page_version": VERSION_MARK,
+            "design": self.design,
+            "assets": f"{self.url_prefix}{self.assets}",
             "stage_order": STAGE_ORDER,
+            "stages_link": self.stages_link,
             "total_stages": TOTAL_STAGES,
         }
 
@@ -171,17 +229,11 @@ class WebsiteGenerator:
         return output_path
 
     def copy_static_assets(self) -> None:
-        """Copy static assets (CSS, JS, images) to output directory."""
-        if not self.static_dir.exists():
-            return
-
-        for item in ["css", "js", "images"]:
-            src_dir = self.static_dir / item
-            if src_dir.exists():
-                dst_dir = self.output_dir / item
-                if dst_dir.exists():
-                    shutil.rmtree(dst_dir)
-                shutil.copytree(src_dir, dst_dir)
+        """Copy the styles, scripts and other static files to the output directory."""
+        if self.static_dir.exists():
+            shutil.copytree(
+                self.static_dir, self.output_dir / self.assets, dirs_exist_ok=True
+            )
 
     def generate_index(
         self,
@@ -208,9 +260,11 @@ class WebsiteGenerator:
         Returns:
             Path to generated file
         """
-        # Get the next upcoming stage if any
+        # 1a and 1b open at the same time
         upcoming = tour_config.upcoming_stages
-        next_stage = upcoming[0] if upcoming else None
+        next_stages = [
+            s for s in upcoming if s.start_datetime == upcoming[0].start_datetime
+        ]
 
         # Calculate position changes from previous stage
         position_changes_a = {}
@@ -260,11 +314,21 @@ class WebsiteGenerator:
         )
         changes = _changes_to_show(state, registry, stage_results or {})
 
-        # Get active stage objects for display
-        active_stage_objects = [
-            tour_config.get_stage(s) for s in tour_standings.active_stages
+        # With no stage open, active_stages holds the last or next one
+        open_stages = [
+            s
+            for s in tour_config.stages
+            if tour_standings.is_stage_in_progress
+            and s.number in tour_standings.active_stages
         ]
-        active_stage_objects = [s for s in active_stage_objects if s]  # Filter None
+
+        # The home page gives the rule only if it is the same for every stage
+        penalties = [c.penalty_events for s in tour_config.stages for c in s.courses]
+        shared_penalties = (
+            penalties[0]
+            if penalties and all(p == penalties[0] for p in penalties)
+            else []
+        )
 
         context = {
             "handicaps": registry.handicaps.root,
@@ -273,12 +337,10 @@ class WebsiteGenerator:
             "women_gc": women_gc,
             "stages": tour_config.stages,
             "tour_started": any(not s.is_upcoming for s in tour_config.stages),
-            "tour_dates": _format_tour_dates(tour_config),
-            "current_stage": tour_standings.current_stage,
-            "active_stages": active_stage_objects,
+            "penalty_rule": _describe_penalties(shared_penalties),
+            "open_stages": open_stages,
             "is_provisional": tour_standings.is_provisional,
-            "is_stage_in_progress": tour_standings.is_stage_in_progress,
-            "next_stage": next_stage,
+            "next_stages": next_stages,
             "rider_cards": cards,
             "recent_changes": changes[:RECENT_CHANGES],
             "older_changes": changes[RECENT_CHANGES:][:OLDER_CHANGES],
@@ -488,9 +550,7 @@ class WebsiteGenerator:
             if r.timestamp and not is_settled(r.timestamp, now)
         }
 
-        # Get courses and check for penalty events
         courses = stage.courses if stage else []
-        has_penalty_events = any(c.has_penalties for c in courses)
 
         # Rank the women from both groups together
         all_women = rank_by_time(
@@ -498,11 +558,10 @@ class WebsiteGenerator:
             lambda r: r.stage_time_seconds,
         )
 
-        # Get previous and next stages for navigation
-        prev_stage, next_stage = tour_config.get_adjacent_stages(stage_number)
-
         context = {
+            "stage": stage,
             "stage_number": stage_number,
+            "riders": len({r.rider_id for r in all_results}),
             "stage_name": stage.name if stage else f"Stage {stage_number}",
             # Use display properties that handle legacy and new course formats
             "route": stage.display_route if stage else "",
@@ -510,16 +569,12 @@ class WebsiteGenerator:
             "elevation_m": stage.display_elevation_m if stage else 0,
             # Course information for multi-course stages
             "courses": courses,
-            "has_penalty_events": has_penalty_events,
             "group_a_results": group_a_results,
             "group_b_results": group_b_results,
             "women_results": all_women,
             "uncategorized_results": uncategorized_results or [],
             "is_provisional": is_provisional,
             "unsettled": unsettled,
-            # Navigation
-            "prev_stage": prev_stage,
-            "next_stage": next_stage,
         }
 
         content = self._render_template("stage.html", context)
@@ -551,6 +606,8 @@ class WebsiteGenerator:
             List of generated file paths
         """
         generated_files: list[Path] = []
+
+        self.stages_link = tour_standings.current_stage
 
         # Copy static assets
         self.copy_static_assets()

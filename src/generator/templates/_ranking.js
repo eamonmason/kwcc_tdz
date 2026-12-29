@@ -8,28 +8,19 @@ function formatDuration(seconds) {
     return hours > 0 ? `${hours}:${pad(mins)}:${pad(secs)}` : `${mins}:${pad(secs)}`;
 }
 
-function positionHtml(position) {
-    const medals = {
-        1: '<span class="medal gold">&#129351;</span>',
-        2: '<span class="medal silver">&#129352;</span>',
-        3: '<span class="medal bronze">&#129353;</span>',
-    };
-    return medals[position] || position.toString();
-}
-
 // Hide or show guests, then rank the rows that are left by data-time.
 // Returns the position of each rider by data-rider-id.
 function rankTable(table, showGuests) {
     const positions = {};
     const rows = Array.from(table.querySelectorAll('tbody tr'));
     rows.forEach(row => {
-        row.classList.toggle('hidden', !showGuests && row.dataset.guest === 'true');
+        row.classList.toggle('guest-hidden', !showGuests && row.dataset.guest === 'true');
     });
 
     let leaderTime = null;
     let lastTime = null;
     let position = 0;
-    rows.filter(row => !row.classList.contains('hidden') && row.dataset.time)
+    rows.filter(row => !row.classList.contains('guest-hidden') && row.dataset.time)
         .sort((a, b) => Number(a.dataset.time) - Number(b.dataset.time))
         .forEach((row, index) => {
             const time = Number(row.dataset.time);
@@ -39,9 +30,8 @@ function rankTable(table, showGuests) {
 
             const gap = time - leaderTime;
             row.dataset.position = position;
-            row.dataset.gap_to_leader = gap;
-            row.classList.toggle('top-three', position <= 3);
-            row.querySelector('.position').innerHTML = positionHtml(position);
+            row.classList.toggle('first', position === 1);
+            row.querySelector('.position').innerHTML = `<span class="place"><b>${position}</b></span>`;
             row.querySelector('.gap').textContent = gap === 0 ? '-' : '+' + formatDuration(gap);
             positions[row.dataset.riderId] = position;
         });

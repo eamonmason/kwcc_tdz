@@ -60,7 +60,7 @@ kwcc_tdz/
 │   ├── app.py          # CDK app entry point
 │   ├── edge/           # Password check that CloudFront runs
 │   └── stacks/         # DataStack, ComputeStack, GitHubActionsStack
-├── static/             # CSS/JS assets
+├── static/             # Styles, scripts, font and pictures
 ├── tests/unit/         # Unit tests
 └── .github/workflows/  # GitHub Actions
 ```
@@ -119,10 +119,20 @@ ignored after 15 minutes in case a run was cut off. Manual runs always go ahead.
 
 - `live.json` holds the time of the last check with no failure, and a version for each page. `static/js/live.js` reads it every 30 seconds and swaps the page's `<main>` if its version has changed
 - A page's version is made from its content. Do not put the current time in a page, or every open page will update on every run
+- Styles and scripts go in `assets/{version}/`, where the version is made from every template and static file. If it has changed, an open page reloads instead of swapping `<main>`. Old folders are left in the bucket, for pages that are still open
 - Page scripts go in `window.setUpPage`, which runs again after each update
 - `state/{tour_id}/site.json` holds what the website showed last time. "What's changed" comes from comparing it with now. If the file is missing, the next run lists no changes and starts again
 - "Find me" cards are in the home page for every rider, and hidden. The browser remembers the choice, so nothing is sent
 - Times are marked provisional until the event is 12 hours old
+
+## Look of the Website
+
+- The look comes from the club jersey: white, with red cuffs. Colours are at the top of `static/css/styles.css`. Yellow is only for the leader, and red is mainly for "you" and for late results
+- Each stage has the scene of its Zwift world. To add a world, add `static/images/{name}.svg`, a `.world-{name}` rule in `styles.css` and a line in `SCENES` in `src/generator/render.py`. A world with no scene has a plain sky
+- White text goes over the sky. Keep it above `--horizon`, where the sky is dark enough
+- Put parts used on more than one page in `templates/_parts.html`
+- Headings and times use Saira, under the licence in `static/fonts/`. The file has only the characters we use, so other text must use the body font
+- Do not load anything from another site
 
 ## Website Password
 
@@ -172,7 +182,7 @@ The final GC is the same either way.
 - **Total**: sum of stage times (raw + penalty) plus the handicap
 - **Missed stage**: once the stage closes, the rider takes the slowest stage time in their group. Club members set it, or guests if no club member rode
 - **Open stage**: riders who have not ridden it are listed as pending and not ranked
-- **Women's GC**: the women from the Group A and B standings with the same totals, ranked again
+- **Women's GC**: the women from the Group A and B standings, ranked again. Only stages that both groups have ridden count, so that every total is for the same stages. The page says which stages are left out. If all the women are in one group, every stage it has ridden counts
 - **Ties**: equal times share a position. All ranking uses `rank_by_time` in `src/processor/ranking.py`, and `_ranking.js` does the same in the browser when guests are hidden
 
 The site is labelled unofficial on every page. The official results are at `tdz.kwcc.uk`.

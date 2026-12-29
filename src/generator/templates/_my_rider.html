@@ -1,74 +1,86 @@
 {# The rider chosen is kept only in this browser. live.js shows their card. #}
-<section class="panel my-rider" id="my-rider">
-    <h3>Find me</h3>
-    <div class="my-rider-picker">
-        <label for="my-rider-select">Choose your name</label>
+<section class="bib" id="my-rider" aria-label="Find me">
+    <div class="bib-top">
+        <label for="my-rider-select">Your name</label>
         <select id="my-rider-select">
-            <option value="">Not chosen</option>
+            <option value="">Choose your name</option>
             {% for card in rider_cards %}
             <option value="{{ card.rider_id }}">{{ card.name }}{{ " (guest)" if card.guest }}</option>
             {% endfor %}
         </select>
     </div>
+    <p class="bib-empty" data-card-for="">Choose your name to see your place, the riders either side of you and the stages you still have to ride. Only this browser remembers it.</p>
     {% for card in rider_cards %}
     <article class="my-card" data-card-for="{{ card.rider_id }}" hidden>
         <p class="my-place">
             {% if card.place %}
-            <strong>{{ card.place|ordinal }}</strong> of {{ card.ranked_riders }} in Group {{ card.race_group }}
-            {% if card.gained %}
-            <span class="position-change {{ 'position-up' if card.gained > 0 else 'position-down' }}">{{ card.gained|count_places|capitalize }} since Stage {{ card.earlier_stage }}</span>
-            {% endif %}
+            <strong>{{ card.place|ordinal }}</strong>
+            <span>of {{ card.ranked_riders }} in Group {{ card.race_group }}</span>
             {% elif not card.race_group %}
-            <strong>Not in a group yet</strong>
+            <span>Not in a group yet</span>
             {% elif card.to_ride and card.earlier_place %}
-            <strong>{{ card.earlier_place|ordinal }}</strong> in Group {{ card.race_group }} after Stage {{ card.earlier_stage }}
+            <strong>{{ card.earlier_place|ordinal }}</strong>
+            <span>in Group {{ card.race_group }} after Stage {{ card.earlier_stage }}</span>
             {% elif card.to_ride %}
-            <strong>Not ranked yet</strong>
+            <span>Not ranked yet</span>
             {% else %}
-            <strong>No results yet</strong>
+            <span>No results yet</span>
             {% endif %}
         </p>
         {% if card.place %}
         <ul class="my-gaps">
+            {% if card.gained %}
+            <li>{{ card.gained|count_places|capitalize }} since Stage {{ card.earlier_stage }}</li>
+            {% endif %}
             {% if card.level_with %}
             <li>Level with {{ card.level_with|join(" and ") }}</li>
             {% endif %}
             {% if card.ahead %}
-            <li><strong>{{ card.ahead.gap }}</strong> behind {{ card.ahead.name }}</li>
+            <li><b>{{ card.ahead.gap }}</b> behind {{ card.ahead.name }}</li>
             {% elif not card.level_with %}
             <li>Leading Group {{ card.race_group }}</li>
             {% endif %}
             {% if card.behind %}
-            <li><strong>{{ card.behind.gap }}</strong> ahead of {{ card.behind.name }}</li>
+            <li><b>{{ card.behind.gap }}</b> ahead of {{ card.behind.name }}</li>
             {% endif %}
-            {% if card.women_place %}
-            <li>{{ card.women_place|ordinal }} in the women's GC</li>
-            {% endif %}
-            <li>Total {{ card.total }}, with handicap {{ card.handicap_group }}</li>
         </ul>
         {% elif not card.race_group %}
         <p>You will be ranked once the organiser has given you a handicap group.</p>
         {% elif card.to_ride %}
         <p>Others in your group have ridden {{ card.to_ride|list_stages }}. You will be in the latest standings when you ride {{ "it" if card.to_ride|length == 1 else "them" }}, or when {{ "it closes" if card.to_ride|length == 1 else "they close" }}.</p>
         {% endif %}
-        <ol class="my-stages">
+        <ol class="my-stages" aria-label="Your stages">
             {% for stage in card.stages %}
-            <li class="my-stage {{ stage.status }}">
-                <a href="stage_{{ stage.number }}.html">Stage {{ stage.number }}</a>
-                {% if stage.status == "ridden" %}
-                <span>{{ stage.time }}{% if stage.place %}, {{ stage.place|ordinal }}{% endif %}</span>
-                {% elif stage.status == "open" %}
-                <span>Still to ride, by {{ stage.closes.strftime('%a %-d %b, %H:%M') }}</span>
-                {% elif stage.status == "missed" %}
-                <span>Missed{% if stage.time %}: takes {{ stage.time }}{% endif %}</span>
-                {% elif stage.status == "not_counted" %}
-                <span>Not counted, as nobody in your group rode it</span>
-                {% else %}
-                <span>Opens {{ stage.opens.strftime('%a %-d %b') }}</span>
-                {% endif %}
+            <li class="{{ stage.status }}">
+                <a href="stage_{{ stage.number }}.html">
+                    <span class="s"><span class="visually-hidden">Stage</span> {{ stage.number }}</span>
+                    {% if stage.status == "ridden" %}
+                    <span class="p">{{ stage.place|ordinal if stage.place else "Ridden" }}</span>
+                    <span class="t">{{ stage.time }}</span>
+                    {% elif stage.status == "open" %}
+                    <span class="p">To ride</span>
+                    <span class="t">by {{ stage.closes.strftime('%-d %b') }}</span>
+                    {% elif stage.status == "missed" %}
+                    <span class="p">Missed</span>
+                    <span class="t">{{ stage.time }}</span>
+                    {% elif stage.status == "not_counted" %}
+                    <span class="p">Not counted</span>
+                    {% else %}
+                    <span class="p"><span class="visually-hidden">Opens</span> {{ stage.opens.strftime('%-d %b') }}</span>
+                    {% endif %}
+                </a>
             </li>
             {% endfor %}
         </ol>
+        {% if card.place %}
+        <p class="note">Total {{ card.total }}, with handicap {{ card.handicap_group }}.{% if card.women_place %} {{ card.women_place|ordinal }} in the women’s standings.{% endif %}</p>
+        {% endif %}
+        {% if "missed" in card.stages|map(attribute="status") %}
+        <p class="note">A missed stage takes the slowest time in your group.</p>
+        {% endif %}
+        {% if "not_counted" in card.stages|map(attribute="status") %}
+        <p class="note">A stage does not count if nobody in your group rode it.</p>
+        {% endif %}
     </article>
     {% endfor %}
 </section>
