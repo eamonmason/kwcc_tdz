@@ -31,6 +31,13 @@ MAX_RETRIES = 3
 RETRY_DELAY = 5.0
 
 
+def _page_text(response: httpx.Response, selector: str) -> str:
+    """Get the text of the matching parts of a page, to explain a failed login."""
+    parts = BeautifulSoup(response.text, "lxml").select(selector)
+    text = " ".join(" ".join(part.get_text(" ").split()) for part in parts).strip()
+    return text[:300] or f"no reason given (HTTP {response.status_code})"
+
+
 class ZwiftPowerClient:
     """HTTP client for ZwiftPower with authentication support."""
 
@@ -108,7 +115,11 @@ class ZwiftPowerClient:
         logger.info("Authenticating with ZwiftPower via Zwift OAuth...")
 
         try:
-            # Step 1: Start OAuth flow - redirects to Zwift login
+            # Step 1: Start OAuth flow - redirects to Zwift login.
+            # Get the cookies from the home page first. Without them, ZwiftPower
+            # adds a session ID to the return address it gives to Zwift, but not
+            # when it later confirms the login, so Zwift rejects it
+            self.client.get("/")
             response = self.client.get(OAUTH_LOGIN_URL)
 
             if "zwift.com" not in str(response.url):
@@ -159,15 +170,17 @@ class ZwiftPowerClient:
 
             # Step 4: Check if we're back on ZwiftPower
             if "zwiftpower.com" not in str(login_response.url):
-                logger.warning(
-                    f"OAuth flow incomplete - landed at: {login_response.url}"
-                )
+                reason = _page_text(login_response, ".error-message")
+                logger.warning(f"Zwift did not accept the login: {reason}")
                 return False
 
             # Verify authentication by accessing a protected resource
             verify_response = self.client.get("/events.php")
             if "Login Required" in verify_response.text:
-                logger.warning("Authentication verification failed")
+                reason = _page_text(login_response, ".panel")
+                logger.warning(
+                    f"Zwift accepted the login but ZwiftPower did not: {reason}"
+                )
                 return False
 
             self._authenticated = True

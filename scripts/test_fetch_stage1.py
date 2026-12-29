@@ -61,6 +61,7 @@ def test_zwiftpower_oauth() -> bool:
         oauth_url = "https://zwiftpower.com/ucp.php?mode=login&login=external&oauth_service=oauthzpsso"
         print(f"Requesting: {oauth_url}")
 
+        client.get("https://zwiftpower.com/")  # Get the cookies first
         response = client.get(oauth_url)
         print(f"Status: {response.status_code}")
         print(f"Redirected to: {response.url}")
