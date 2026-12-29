@@ -17,9 +17,12 @@ from src.models import RiderRegistry, StageResult
 from src.models.tour import STAGE_ORDER
 from src.persistence import load_rider_registry
 from src.processor import build_tour_standings
+from src.processor.gc_standings import get_latest_stage
 from src.processor.regroup import (
+    GroupedResults,
     apply_registry,
     parse_manual_result,
+    results_for_gc,
     split_and_rank,
 )
 
@@ -149,7 +152,8 @@ def load_all_results_from_s3(
 
     Riders are put in groups only after merging, using the current rider list.
     A manual result therefore replaces the automatic one whichever file it is in,
-    and a change of group or handicap applies to every stage.
+    and a change of group or handicap applies to every stage, unless the list
+    gives the stage it starts from.
 
     Args:
         bucket: S3 bucket name
@@ -159,24 +163,25 @@ def load_all_results_from_s3(
     loaded = AllResults({}, {}, {}, [])
 
     for stage in STAGE_ORDER:
+        riders = registry.as_of(stage) if registry else None
         automatic: list[StageResult] = []
         manual: list[StageResult] = []
         for group in ("A", "B", "uncategorized"):
             automatic += load_stage_results_from_s3(bucket, stage, group, tour_id)
             entries, problems = load_manual_results_from_s3(
-                bucket, stage, group, tour_id, registry
+                bucket, stage, group, tour_id, riders
             )
             manual += entries
             loaded.problems.extend(problems)
 
-        if registry:
+        if riders:
             # Leave out riders who have been taken off the list
             automatic = [
-                r for r in automatic if registry.get_by_zwiftpower_id(r.rider_id)
+                r for r in automatic if riders.get_by_zwiftpower_id(r.rider_id)
             ]
         results = merge_results(automatic, manual)
-        if registry:
-            results = apply_registry(results, registry)
+        if riders:
+            results = apply_registry(results, riders)
 
         for by_stage, ranked in zip(loaded[:3], split_and_rank(results), strict=True):
             if ranked:
@@ -289,11 +294,19 @@ def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
         else:
             current_stage = closed_stages[-1] if closed_stages else STAGE_ORDER[0]
 
+        stage_results: dict[str, GroupedResults] = {}
+        for stage in STAGE_ORDER:
+            group_a = group_a_results.get(stage, [])
+            group_b = group_b_results.get(stage, [])
+            uncat = uncategorized_results.get(stage, [])
+            if group_a or group_b or uncat:
+                stage_results[stage] = (group_a, group_b, uncat)
+
         # Build tour standings (include guests for client-side filtering)
         last_updated = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+        latest_stage = get_latest_stage(closed_stages, group_a_results, group_b_results)
         tour_standings = build_tour_standings(
-            group_a_results,
-            group_b_results,
+            *results_for_gc(stage_results, registry, latest_stage),
             closed_stages,
             current_stage,
             last_updated,
@@ -310,20 +323,12 @@ def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
                 tour_name=tour_config.name,
             )
 
-            # Prepare stage results for generation
-            stage_results = {}
-            for stage in STAGE_ORDER:
-                group_a = group_a_results.get(stage, [])
-                group_b = group_b_results.get(stage, [])
-                uncat = uncategorized_results.get(stage, [])
-                if group_a or group_b or uncat:
-                    stage_results[stage] = (group_a, group_b, uncat)
-
             # Generate all pages
             generated_files = generator.generate_all(
                 stage_results,
                 tour_standings,
                 tour_config,
+                registry,
             )
 
             logger.info(f"Generated {len(generated_files)} files")

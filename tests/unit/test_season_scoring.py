@@ -34,6 +34,14 @@ def riders(**groups: str) -> JsonObject:
     return {"riders": listed}
 
 
+def _groups(season: Season, stage: str) -> dict[str, str]:
+    """Get {rider: handicap group} from the stored results for a stage."""
+    return {
+        r["rider_name"]: r["handicap_group"]
+        for r in season.get(f"results/tdz-2027/stage_{stage}_group_B.json")
+    }
+
+
 def test_full_stage_1(season: Season) -> None:
     season.set_riders(
         riders(Ann="A1 F", Bo="A2", Cy="A3", Gus="A3 M guest", Di="B1 F", Ed="B4")
@@ -203,6 +211,55 @@ class TestRiderListChanges:
             ("Slow", "B", 3000),
         )
         assert list(season.gc_table("2", "group-b")) == ["Slow"]
+
+    def test_change_from_a_later_stage(self, season: Season) -> None:
+        after = riders(Pat="B2", Slow="B4")
+        after["riders"][0]["handicap_from"] = {"2": "B3"}
+        self._season(season, riders(Pat="B2", Slow="B4"), after, ("Pat", "B", 3000))
+        # After stage 1: 3000 + 600. After stage 2: 3000 + 3000 + 240
+        assert season.gc_table("1a", "group-b")["Pat"] == ("1", "1:00:00", "-")
+        assert season.gc_table("2", "group-b")["Pat"] == ("1", "1:44:00", "-")
+        assert "1:44:00" in season.page("index.html")
+        assert _groups(season, "1a") == {"Pat": "B2", "Slow": "B4"}
+        assert _groups(season, "2") == {"Pat": "B3"}
+
+    def test_change_of_race_group_from_a_later_stage(self, season: Season) -> None:
+        after = riders(Pat="A3 F", Slow="B4")
+        after["riders"][0]["handicap_from"] = {"2": "B3"}
+        self._season(season, riders(Pat="A3 F", Slow="B4"), after, ("Pat", "B", 3000))
+        assert season.stage_table("1a", "group-a") == {"Pat": ("1", "50:00", "-")}
+        assert list(season.stage_table("1a", "group-b")) == ["Slow"]
+        assert season.gc_table("1a", "group-a") == {"Pat": ("1", "50:00", "-")}
+        # From stage 2, all their results count in Group B: 3000 + 3000 + 240
+        assert season.gc_table("2", "group-a") == {}
+        assert season.gc_table("2", "group-b")["Pat"] == ("1", "1:44:00", "-")
+        assert season.gc_table("2", "women-gc") == {"Pat": ("1", "1:44:00", "-")}
+
+    def test_final_total_is_the_same_whichever_stage_the_change_starts(
+        self, season: Season
+    ) -> None:
+        from_stage_2 = riders(Pat="B1", Slow="B4")
+        from_stage_2["riders"][0]["handicap_from"] = {"2": "B3"}
+        self._season(
+            season,
+            riders(Pat="B1", Slow="B4"),
+            from_stage_2,
+            ("Pat", "B", 3000),
+            ("Slow", "B", 3500),
+        )
+        expected = season.gc_table("2", "group-b")
+        season.set_riders(riders(Pat="B3", Slow="B4"))
+        season.publish()
+        assert season.gc_table("2", "group-b") == expected
+        # Only the standings after stage 1 differ
+        assert season.gc_table("1a", "group-b")["Pat"][1] == "54:00"
+
+    def test_change_for_a_stage_not_yet_reached(self, season: Season) -> None:
+        after = riders(Pat="B2", Slow="B4")
+        after["riders"][0]["handicap_from"] = {"3": "B3"}
+        self._season(season, riders(Pat="B2", Slow="B4"), after, ("Pat", "B", 3000))
+        # 3000 + 3000 + 600
+        assert season.gc_table("2", "group-b")["Pat"] == ("1", "1:50:00", "-")
 
     def test_change_while_the_stage_is_open(self, season: Season) -> None:
         season.zp.add("10", RIDE, TUESDAY, ("Pat", "B", 3000))

@@ -9,6 +9,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from src.json_types import JsonObject
 from src.models.penalty import as_utc
 from src.models.result import StageResult
+from src.models.rider import RiderRegistry
 from src.models.standings import GCStandings, TourStandings
 from src.models.tour import STAGE_ORDER, TOTAL_STAGES, TourConfig
 from src.processor.gc_standings import (
@@ -16,6 +17,7 @@ from src.processor.gc_standings import (
     calculate_women_gc_standings,
 )
 from src.processor.ranking import rank_by_time
+from src.processor.regroup import GroupedResults, results_for_gc
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -155,10 +157,8 @@ class WebsiteGenerator:
         tour_standings: TourStandings,
         tour_config: TourConfig,
         women_gc: GCStandings | None = None,
-        stage_results: dict[
-            str, tuple[list[StageResult], list[StageResult], list[StageResult]]
-        ]
-        | None = None,
+        stage_results: dict[str, GroupedResults] | None = None,
+        registry: RiderRegistry | None = None,
     ) -> Path:
         """
         Generate index.html (homepage).
@@ -168,6 +168,7 @@ class WebsiteGenerator:
             tour_config: Tour configuration
             women_gc: Women's GC standings (optional)
             stage_results: Stage results for position change calculation (optional)
+            registry: Current rider list, for handicaps that change during the tour
 
         Returns:
             Path to generated file
@@ -188,10 +189,7 @@ class WebsiteGenerator:
 
         if stage_results and prev_stage_num:
             # Rank riders as they were after the previous stage
-            results = (
-                {num: group_a for num, (group_a, _, _) in stage_results.items()},
-                {num: group_b for num, (_, group_b, _) in stage_results.items()},
-            )
+            results = results_for_gc(stage_results, registry, prev_stage_num)
             closed = tour_standings.closed_stages
             position_changes_a, position_changes_b, position_changes_women = (
                 _previous_positions(previous, current)
@@ -248,9 +246,8 @@ class WebsiteGenerator:
         self,
         tour_standings: TourStandings,
         tour_config: TourConfig,  # noqa: ARG002
-        stage_results: dict[
-            str, tuple[list[StageResult], list[StageResult], list[StageResult]]
-        ],
+        stage_results: dict[str, GroupedResults],
+        registry: RiderRegistry | None = None,
     ) -> Path:
         """
         Generate gc.html (GC standings page).
@@ -259,6 +256,7 @@ class WebsiteGenerator:
             tour_standings: Current tour standings
             tour_config: Tour configuration
             stage_results: Dict mapping stage number to (group_a, group_b, uncategorized) results
+            registry: Current rider list, for handicaps that change during the tour
 
         Returns:
             Path to generated file
@@ -267,20 +265,15 @@ class WebsiteGenerator:
         default_stage = tour_standings.latest_stage or STAGE_ORDER[0]
         stages_to_calculate = STAGE_ORDER[: STAGE_ORDER.index(default_stage) + 1]
 
-        # Build stage results dict for GC calculation
-        group_a_results: dict[str, list[StageResult]] = {}
-        group_b_results: dict[str, list[StageResult]] = {}
-
-        for stage_num, (group_a, group_b, _) in stage_results.items():
-            group_a_results[stage_num] = group_a
-            group_b_results[stage_num] = group_b
-
         # Calculate GC for each stage (in order)
         gc_by_stage_a = {}
         gc_by_stage_b = {}
         gc_by_stage_women = {}
 
         for stage_num in stages_to_calculate:
+            group_a_results, group_b_results = results_for_gc(
+                stage_results, registry, stage_num
+            )
             options = {
                 "closed_stages": tour_standings.closed_stages,
                 "target_stage": stage_num,
@@ -320,9 +313,7 @@ class WebsiteGenerator:
 
     def generate_stats_page(
         self,
-        stage_results: dict[
-            str, tuple[list[StageResult], list[StageResult], list[StageResult]]
-        ],
+        stage_results: dict[str, GroupedResults],
         last_updated: str | None = None,
     ) -> Path:
         """
@@ -448,11 +439,10 @@ class WebsiteGenerator:
 
     def generate_all(
         self,
-        stage_results: dict[
-            str, tuple[list[StageResult], list[StageResult], list[StageResult]]
-        ],
+        stage_results: dict[str, GroupedResults],
         tour_standings: TourStandings,
         tour_config: TourConfig,
+        registry: RiderRegistry | None = None,
     ) -> list[Path]:
         """
         Generate all website pages.
@@ -461,6 +451,7 @@ class WebsiteGenerator:
             stage_results: Dict mapping stage number to (group_a, group_b, uncategorized) results
             tour_standings: Current tour standings
             tour_config: Tour configuration
+            registry: Current rider list, for handicaps that change during the tour
 
         Returns:
             List of generated file paths
@@ -471,17 +462,8 @@ class WebsiteGenerator:
         self.copy_static_assets()
 
         # Calculate women's GC for index page
-        # Build stage results dict for GC calculation
-        group_a_results: dict[str, list[StageResult]] = {}
-        group_b_results: dict[str, list[StageResult]] = {}
-
-        for stage_num, (group_a, group_b, _) in stage_results.items():
-            group_a_results[stage_num] = group_a
-            group_b_results[stage_num] = group_b
-
         women_gc = calculate_women_gc_standings(
-            group_a_results,
-            group_b_results,
+            *results_for_gc(stage_results, registry, tour_standings.latest_stage),
             tour_standings.closed_stages,
             tour_standings.latest_stage,
             tour_standings.is_provisional,
@@ -491,12 +473,14 @@ class WebsiteGenerator:
 
         # Generate index page
         generated_files.append(
-            self.generate_index(tour_standings, tour_config, women_gc, stage_results)
+            self.generate_index(
+                tour_standings, tour_config, women_gc, stage_results, registry
+            )
         )
 
         # Generate GC page
         generated_files.append(
-            self.generate_gc_page(tour_standings, tour_config, stage_results)
+            self.generate_gc_page(tour_standings, tour_config, stage_results, registry)
         )
 
         # Generate stats page

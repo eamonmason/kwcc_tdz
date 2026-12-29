@@ -1,9 +1,13 @@
 """Load rider configuration from CSV file."""
 
 import csv
+from collections.abc import Iterable
 from pathlib import Path
 
 from src.models.rider import Rider, RiderRegistry
+from src.models.tour import STAGE_ORDER
+
+CHANGE_COLUMN = "Handicap Group From Stage "
 
 
 def load_riders_from_csv(csv_path: str | Path) -> RiderRegistry:
@@ -14,6 +18,8 @@ def load_riders_from_csv(csv_path: str | Path) -> RiderRegistry:
     - Name
     - ZwiftPower ID
     - Handicap Group (A1, A2, A3, B1, B2, B3, B4)
+    - Handicap Group From Stage 2, or another stage (optional): the new group for
+      a rider whose handicap changes. Leave it blank for no change
     - ZP Racing Score (optional)
     - Guest (Y/N, optional - defaults to N)
     - Gender (M/F, optional - needed for the women's standings)
@@ -24,6 +30,9 @@ def load_riders_from_csv(csv_path: str | Path) -> RiderRegistry:
 
     Returns:
         RiderRegistry containing all valid riders
+
+    Raises:
+        ValueError: If a change of handicap group is not usable
     """
     csv_path = Path(csv_path)
     if not csv_path.exists():
@@ -33,6 +42,7 @@ def load_riders_from_csv(csv_path: str | Path) -> RiderRegistry:
 
     with csv_path.open(encoding="utf-8-sig") as f:
         reader = csv.DictReader(f)
+        change_columns = _get_change_columns(reader.fieldnames or [])
 
         for row in reader:
             # Skip rows without required fields
@@ -40,8 +50,16 @@ def load_riders_from_csv(csv_path: str | Path) -> RiderRegistry:
             zp_id = row.get("ZwiftPower ID", "").strip()
             handicap_group = row.get("Handicap Group", "").strip().upper()
 
+            changes = {
+                stage: group
+                for stage, column in change_columns.items()
+                if (group := (row.get(column) or "").strip().upper())
+            }
+
             # Skip if missing required fields
             if not name or not zp_id or not handicap_group:
+                if changes:
+                    raise ValueError(f"{name or zp_id}: details missing in {row}")
                 continue
 
             # Skip if handicap group is not valid
@@ -76,13 +94,28 @@ def load_riders_from_csv(csv_path: str | Path) -> RiderRegistry:
                 name=name,
                 zwiftpower_id=zp_id,
                 handicap_group=handicap_group,
+                handicap_from=changes,
                 zp_racing_score=racing_score,
                 guest=is_guest,
                 gender=gender if gender in ("M", "F") else None,
             )
+            if rider.handicap_from != changes:
+                raise ValueError(f"{name}: unknown handicap group in {changes}")
             riders.append(rider)
 
     return RiderRegistry(riders=riders)
+
+
+def _get_change_columns(names: Iterable[str]) -> dict[str, str]:
+    """Get the columns that hold a later handicap group, by stage."""
+    columns = {}
+    for name in names:
+        if name.strip().lower().startswith(CHANGE_COLUMN.lower()):
+            stage = name.strip()[len(CHANGE_COLUMN) :].strip().lower()
+            if stage not in STAGE_ORDER:
+                raise ValueError(f"No such stage: {name!r}")
+            columns[stage] = name
+    return columns
 
 
 def load_riders_from_json(json_path: str | Path) -> RiderRegistry:

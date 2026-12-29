@@ -7,10 +7,12 @@ from src.models.result import StageResult
 from src.models.rider import Rider, RiderRegistry
 from src.processor.ranking import rank_by_time
 
+GroupedResults = tuple[list[StageResult], list[StageResult], list[StageResult]]
+
 
 def split_and_rank(
     results: list[StageResult],
-) -> tuple[list[StageResult], list[StageResult], list[StageResult]]:
+) -> GroupedResults:
     """Split into Group A, Group B and uncategorised, each ranked by stage time."""
     group_a, group_b, uncategorized = (
         rank_by_time(
@@ -40,6 +42,29 @@ def apply_registry(
             result.model_copy(update=_rider_fields(rider)) if rider else result
         )
     return updated
+
+
+def results_for_gc(
+    stage_results: dict[str, GroupedResults],
+    registry: RiderRegistry | None,
+    stage: str | None,
+) -> tuple[dict[str, list[StageResult]], dict[str, list[StageResult]]]:
+    """
+    Get the Group A and Group B results to use for the GC after a stage.
+
+    GC adds one handicap to a rider's total: the one they have for that stage.
+    All their results count in that group, so nobody is in both groups. A stage
+    page can show an earlier group, if the rider's handicap has since changed.
+    """
+    riders = registry.as_of(stage) if registry and stage else registry
+    group_a: dict[str, list[StageResult]] = {}
+    group_b: dict[str, list[StageResult]] = {}
+    for number, groups in stage_results.items():
+        results = [result for group in groups for result in group]
+        if riders:
+            results = apply_registry(results, riders)
+        group_a[number], group_b[number], _ = split_and_rank(results)
+    return group_a, group_b
 
 
 def parse_manual_result(

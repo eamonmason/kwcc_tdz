@@ -186,6 +186,7 @@ def generate_website_from_cache(output_dir: Path) -> tuple[list[Path] | None, bo
         full_stage_results,
         tour_standings,
         tour_config,
+        load_riders_from_csv(RIDERS_CSV) if RIDERS_CSV.exists() else None,
     )
 
     print(f"Generated {len(generated_files)} files from cached data", flush=True)

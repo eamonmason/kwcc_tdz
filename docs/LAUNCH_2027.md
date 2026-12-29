@@ -43,9 +43,14 @@ Confirmed by the club's 2027 announcement or by the site owner:
 - rides starting at 17:00 or 18:00 UTC on a Monday get a 1 minute penalty, on every stage
 - races do not count for any stage, only group rides
 - a rider who misses a stage takes the slowest time in their group and stays in the general classification
+- the handicap is added once to the overall total, not for each stage
+- make-up week rides do not count
 - the site is labelled unofficial, and links to tdz.kwcc.uk for the official results
 
-Still to confirm: make-up week rides do not count.
+Still to confirm:
+
+- whether a change of handicap applies to every stage or only from the stage it is made. The site can do either, as described in step 5
+- that a rider who signs up late takes the slowest time for each stage they missed. This is how the site works now
 
 In 2026, stage 3 had no Monday penalty and stage 5 also had one on Tuesday. The 2027 announcement mentions neither, so they are not carried over.
 
@@ -65,6 +70,15 @@ To score stages that closed before a rider was added:
 aws lambda invoke --function-name kwcc-tdz-data-fetcher-prod --invocation-type Event \
   --cli-binary-format raw-in-base64-out --payload '{"stage_override": "all"}' /tmp/all.json
 ```
+
+### If a handicap changes
+
+Choose one of these, then upload the riders again:
+
+- to apply the change to every stage, replace the group in the `Handicap Group` column
+- to apply it from stage 2, keep the `Handicap Group` column as it is and add a `Handicap Group From Stage 2` column. Put the new group there, or leave it blank for riders whose handicap has not changed
+
+You can switch between the two at any time. The website updates at the next run, usually within 15 minutes. The final standings are the same either way, because the handicap is added once. Only the standings after earlier stages, and the group shown on their pages, are different.
 
 ## 6. Check the first results
 

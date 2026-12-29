@@ -119,7 +119,15 @@ The handicap is added once to a rider's GC total, not for each stage.
 
 ### Rider Changes
 
-`config/{tour_id}/riders.json` is applied to every stored result each time the website is generated. A change of group or handicap therefore applies to every stage, including earlier ones. A rider taken off the list is removed from every stage.
+`config/{tour_id}/riders.json` is applied to every stored result each time the website is generated. A change of `handicap_group` therefore applies to every stage, including earlier ones. A rider taken off the list is removed from every stage.
+
+To start a change from a later stage instead, keep `handicap_group` and add `handicap_from`, such as `"handicap_from": {"2": "B3"}`. In the CSV file, use a `Handicap Group From Stage 2` column. Then:
+
+- pages and GC standings for earlier stages keep the earlier group
+- GC after stage 2 or later uses the new handicap for the whole total, because it is added once
+- a rider who moves between Group A and Group B has all their results counted in the new group from that stage's GC
+
+The final GC is the same either way.
 
 ### GC Standings
 

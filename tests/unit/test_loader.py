@@ -12,6 +12,7 @@ from src.config.loader import (
     save_riders_to_json,
 )
 from src.models.rider import Rider, RiderRegistry
+from src.models.tour import STAGE_ORDER
 
 
 class TestLoadRidersFromCSV:
@@ -320,3 +321,64 @@ class TestSaveRidersToJSON:
             assert (
                 loaded.riders[1].zp_racing_score == original.riders[1].zp_racing_score
             )
+
+
+class TestHandicapChanges:
+    """Tests for a handicap group that starts from a later stage."""
+
+    def _load(self, tmp_path: Path, columns: str, row: str) -> Rider:
+        path = tmp_path / "riders.csv"
+        path.write_text(f"Name,ZwiftPower ID,Handicap Group{columns}\nPat,1,{row}\n")
+        return load_riders_from_csv(path).riders[0]
+
+    def test_group_for_each_stage(self, tmp_path: Path) -> None:
+        rider = self._load(
+            tmp_path,
+            ",Handicap Group From Stage 2,Handicap Group From Stage 4",
+            "B1,b2,A3",
+        )
+        groups = [rider.as_of(s).handicap_group for s in STAGE_ORDER]
+        assert groups == ["B1", "B1", "B2", "B2", "A3", "A3", "A3"]
+        assert rider.as_of("2").handicap_seconds == 600
+        assert rider.as_of("4").race_group == "A"
+
+    def test_blank_means_no_change(self, tmp_path: Path) -> None:
+        rider = self._load(tmp_path, ",Handicap Group From Stage 2", "B1,")
+        assert rider.handicap_from == {}
+        assert rider.as_of("6").handicap_group == "B1"
+
+    @pytest.mark.parametrize(
+        ("columns", "row"),
+        [
+            (",Handicap Group From Stage 2", "B1,B9"),
+            (",Handicap Group From Stage 2", ",B1"),
+            (",Handicap Group From Stage 7", "B1,"),
+        ],
+    )
+    def test_mistake_stops_the_upload(
+        self, tmp_path: Path, columns: str, row: str
+    ) -> None:
+        with pytest.raises(ValueError):
+            self._load(tmp_path, columns, row)
+
+    def test_mistake_in_the_stored_list_is_ignored(self) -> None:
+        rider = Rider.model_validate(
+            {
+                "name": "Pat",
+                "zwiftpower_id": 1,
+                "handicap_group": "B1",
+                "handicap_from": {"9": "B2", "2": "Z1", "3": "B3"},
+            }
+        )
+        assert rider.handicap_from == {"3": "B3"}
+
+    def test_saved_and_loaded(self, tmp_path: Path) -> None:
+        rider = Rider(
+            name="Pat",
+            zwiftpower_id="1",
+            handicap_group="B1",
+            handicap_from={"2": "B2"},
+        )
+        path = tmp_path / "riders.json"
+        save_riders_to_json(RiderRegistry(riders=[rider]), path)
+        assert load_riders_from_json(path).riders == [rider]

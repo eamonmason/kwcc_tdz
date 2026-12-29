@@ -96,7 +96,7 @@ def apply_handicap(
 def process_stage_results(
     race_results: list[RaceResult],
     rider_registry: RiderRegistry,
-    stage_number: str,  # noqa: ARG001
+    stage_number: str,
     is_provisional: bool = False,
     penalty_config: PenaltyConfig | None = None,
     stage: Stage | None = None,
@@ -122,6 +122,8 @@ def process_stage_results(
     # Use default penalty config as fallback if not provided
     if penalty_config is None:
         penalty_config = DEFAULT_PENALTY_CONFIG
+
+    rider_registry = rider_registry.as_of(stage_number)
 
     # Filter and process only KWCC riders
     stage_results: list[StageResult] = []
