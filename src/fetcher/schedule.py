@@ -7,7 +7,7 @@ from datetime import datetime
 import httpx
 
 from src.json_types import JsonObject
-from src.models.rides import RideSchedule, UpcomingRide, is_ride_together
+from src.models.rides import RideSchedule, UpcomingRide
 from src.models.tour import Course, Stage
 
 logger = logging.getLogger(__name__)
@@ -103,13 +103,7 @@ def fetch_schedule(
                 except (KeyError, TypeError, ValueError) as e:
                     logger.warning(f"Could not read a Zwift event: {e!r}")
                     continue
-                rides.append(
-                    UpcomingRide(
-                        event_id=event_id,
-                        starts_at=starts_at,
-                        ride_together=is_ride_together(name),
-                    )
-                )
+                rides.append(UpcomingRide(event_id=event_id, starts_at=starts_at))
             schedule.rides[stage.number] = sorted(rides, key=lambda r: r.starts_at)
             logger.info(f"Found {len(rides)} rides to come for Stage {stage.number}")
             if wrong:

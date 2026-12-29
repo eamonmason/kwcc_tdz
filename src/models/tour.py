@@ -92,13 +92,26 @@ class Course(BaseModel):
         # \b = word boundary, re.IGNORECASE = case insensitive
         return bool(re.search(r"\brac(e|es|ing)\b", name, re.IGNORECASE))
 
+    def is_ride_together(self, event_id: str, event_name: str | None = None) -> bool:
+        """
+        Check whether an event is a "Ride Together".
+
+        Zwift keeps everyone in one bunch in these, whatever pace they ride, so
+        the times say nothing about the rider.
+        """
+        name = event_name or self.event_names.get(event_id, "")
+        return bool(re.search(r"\bride\s+together\b", name, re.IGNORECASE))
+
     def accepts_event(self, event_id: str, event_name: str | None = None) -> bool:
         """
         Check whether results from an event can count for this course.
 
-        Group rides always can. Races use category letters for ability, not
-        route, so a race counts only if its name shows it is on this course.
+        Group rides can, but not a "Ride Together". Races use category letters for
+        ability, not route, so a race counts only if its name shows it is on this
+        course.
         """
+        if self.is_ride_together(event_id, event_name):
+            return False
         if not self.is_race_event(event_id, event_name):
             return True
         if not self.allow_race_events:
@@ -139,6 +152,8 @@ class Course(BaseModel):
         Returns:
             True if result should be excluded
         """
+        if self.is_ride_together(event_id, event_name):
+            return True
         # Exclude race events when they're not allowed
         return self.is_race_event(event_id, event_name) and not self.allow_race_events
 
@@ -399,7 +414,7 @@ def _stage_2027(
 # Tour de Zwift 2027 stage configuration
 # In group rides the category letter is the route: A long, B standard, C short.
 # Stages 1a and 1b are different routes in the same Zwift stage.
-# Races do not count for any stage.
+# Races and Ride Together events do not count for any stage.
 TOUR_STAGES: list[Stage] = [
     _stage_2027(
         "1a",

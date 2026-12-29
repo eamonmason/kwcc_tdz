@@ -7,20 +7,12 @@ from pydantic import BaseModel, Field, computed_field
 
 from src.models.result import format_time
 
-RIDE_TOGETHER = "ride together"
-
-
-def is_ride_together(event_name: str) -> bool:
-    """Check whether Zwift keeps the riders in one bunch in this event."""
-    return RIDE_TOGETHER in event_name.lower()
-
 
 class UpcomingRide(BaseModel):
     """A group ride that can be joined."""
 
     event_id: str
     starts_at: datetime
-    ride_together: bool = False
 
     @property
     def url(self) -> str:
@@ -52,7 +44,6 @@ class RideTimes(BaseModel):
 
     event_id: str
     started_at: datetime | None = None
-    ride_together: bool = False
     times: list[int]
     our_riders: int = 0
 
@@ -81,7 +72,6 @@ class HeldRide(RideStats):
 
     event_id: str
     started_at: datetime | None = None
-    ride_together: bool = False
 
 
 class StageRides(BaseModel):
@@ -109,7 +99,6 @@ def summarise_rides(rides: list[RideTimes]) -> StageRides | None:
             HeldRide(
                 event_id=ride.event_id,
                 started_at=ride.started_at,
-                ride_together=ride.ride_together,
                 finishes=len(ride.times),
                 our_finishes=ride.our_riders,
                 fastest_seconds=min(ride.times),

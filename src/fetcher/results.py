@@ -13,7 +13,7 @@ from src.fetcher.feed import (
 )
 from src.models.result import RaceResult, parse_time
 from src.models.rider import RiderRegistry
-from src.models.rides import RideTimes, is_ride_together
+from src.models.rides import RideTimes
 from src.models.tour import Course
 
 logger = logging.getLogger(__name__)
@@ -308,7 +308,7 @@ def fetch_stage_results(
         category_filter: Optional route option (A, B, C, D, or E). Applied to
                         group rides, where the letter is the route. Not applied
                         to races, where it is the rider's ability.
-        course: Optional course, used to skip races that cannot count for it.
+        course: Optional course, used to skip events that cannot count for it.
         ride_times: Optional list, to which every rider's times are added.
 
     Returns:
@@ -339,11 +339,12 @@ def fetch_stage_results(
             if event_names:
                 event_name = event_names.get(event_id)
 
+            if course and not course.accepts_event(event_id, event_name):
+                logger.debug(f"Skipping event {event_id}: {event_name}")
+                continue
+
             effective_category_filter = category_filter
             if course and course.is_race_event(event_id, event_name):
-                if not course.accepts_event(event_id, event_name):
-                    logger.debug(f"Skipping race {event_id}: {event_name}")
-                    continue
                 effective_category_filter = None
 
             results = fetch_event_results(
@@ -361,7 +362,6 @@ def fetch_stage_results(
                     RideTimes(
                         event_id=event_id,
                         started_at=event_timestamp,
-                        ride_together=is_ride_together(event_name or ""),
                         times=[r.raw_time_seconds for r in results],
                         our_riders=len(ours),
                     )

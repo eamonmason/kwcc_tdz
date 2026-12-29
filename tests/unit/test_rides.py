@@ -82,13 +82,12 @@ class TestSchedule:
         assert stored_ids(season, "6") == []
         assert "Next rides" not in season.page("index.html")
 
-    def test_ride_together_is_marked(self, season: Season) -> None:
+    def test_ride_together_is_left_out(self, season: Season) -> None:
         season.zwift.add(1, 1, utc(2027, 1, 9, 5, 30), TOGETHER)
         season.run(2027, 1, 9, 5)
-        rides = ride_links(season, "stage_1a.html", "rides")
-        assert rides[url(1)] == "5:30am Sat 9 Jan Together"
-        assert "whatever pace they ride" in season.page("stage_1a.html")
-        assert "whatever pace they ride" not in season.page("stage_2.html")
+        assert "1" not in stored_ids(season, "1a")
+        assert url(1) not in ride_links(season, "stage_1a.html", "rides")
+        assert url(1) not in ride_links(season, "index.html", "next-rides")
 
     def test_every_ride_is_read(self, season: Season) -> None:
         for number in range(250):
@@ -198,6 +197,7 @@ class TestHeldRides:
         season.zp.add(
             "12", "Stage 1 | Race (Short)", utc(2027, 1, 5, 20), ("R", "B", 1)
         )
+        season.zp.add("13", TOGETHER.format(1), utc(2027, 1, 5, 20, 30), ("S", "B", 2))
         season.run(2027, 1, 5, 21, 5)
 
         def held(page: str, section: str) -> list[list[str]]:
@@ -216,6 +216,36 @@ class TestHeldRides:
         ]
         # Other people's names are never shown
         assert not any(name in season.page("stage_1a.html") for name in (">X<", ">Y<"))
+
+
+def test_ride_together_never_counts(season: Season) -> None:
+    season.set_riders(riders(Pat="B4", Lee="A3"))
+    start = utc(2027, 1, 9, 9)
+    # Pat's fastest ride is a Ride Together, and it is the only one Lee did
+    season.zp.add(
+        "10", TOGETHER.format(1), start, ("Pat", "B", 2400), ("Lee", "B", 2400)
+    )
+    season.zp.add("11", RIDE, start + timedelta(hours=1), ("Pat", "B", 3000))
+    season.run(2027, 1, 9, 12)
+    assert season.results("1a") == {"Pat": (3000, 0)}
+
+
+@pytest.mark.parametrize(
+    ("name", "counts"),
+    [
+        ("Stage 1 - Ride Together - Tour de Zwift 2027", False),
+        ("stage 1 | RIDE  TOGETHER", False),
+        ("Stage 1 - Tour De Zwift 2027", True),
+        ("Stage 1 - Tour De Zwift 2027 - Better Together", True),
+    ],
+)
+def test_ride_together_is_found_by_name(name: str, counts: bool) -> None:
+    stage = TourConfig().stages[0]
+    course = stage.primary_course
+    assert course
+    assert course.accepts_event("1", name) is counts
+    # Also checked when scoring, in case the result was stored
+    assert stage.should_exclude_result("1", name) is not counts
 
 
 def test_category_is_shown_for_every_stage(season: Season) -> None:

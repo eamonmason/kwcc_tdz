@@ -26,9 +26,6 @@
 <li><a class="ride" href="{{ ride.url }}">
     <time datetime="{{ ride.starts_at.isoformat() }}">{{ ride.starts_at|clock }}</time>
     <span class="{{ 'sub' if show_day else 'visually-hidden' }}">{{ ride.starts_at.strftime("%a %-d %b") }}</span>
-    {% if ride.ride_together %}
-    <span class="sub">Together</span>
-    {% endif %}
     {% if penalty %}
     <span class="sub penalty">+{{ penalty|in_words }}</span>
     {% endif %}

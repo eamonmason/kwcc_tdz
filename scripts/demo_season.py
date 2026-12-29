@@ -147,7 +147,6 @@ class DemoSeason:
                     UpcomingRide(
                         event_id=f"demo-{stage.number}-{hour}",
                         starts_at=stage.start_datetime + timedelta(hours=hour),
-                        ride_together=hour % 24 in (15, 17) and hour > 110,
                     )
                     for hour in range(168)
                 ]

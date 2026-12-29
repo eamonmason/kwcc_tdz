@@ -85,7 +85,7 @@ kwcc_tdz/
 3. Lambda fetches results from ZwiftPower API for all discovered events
 4. Results processed:
    - Select best result per rider (fastest raw time)
-   - Exclude races (all stages)
+   - Exclude races and Ride Together events (all stages)
    - Apply time penalties (based on event start time)
    - Apply handicap adjustments
 5. Stored as JSON in S3 (`results/tdz-2027/stage_X_group_Y.json`)
@@ -215,6 +215,7 @@ Example: Raw 45:10 (+1 min penalty = 46:10) beats raw 45:30 (no penalty = 45:30)
 - **Group rides**: the category letter is the route (2027: A long, B standard, C short), so only the stage's `option_letter` counts
 - **Races**: the category letter is the rider's ability, so it says nothing about the route
 - **2027**: Races are excluded from every stage (only group rides count)
+- **Ride Together**: events with "Ride Together" in the name never count, because Zwift keeps everyone in one bunch. They are left out of "Rides to join" and "Rides so far" too
 - If races are allowed for a stage, one counts only if its name contains `Course.race_name_filter`
 - Configured per stage in `src/models/tour.py` via `Course.allow_race_events`, `Course.race_event_penalty_seconds` and `Course.race_name_filter`
 

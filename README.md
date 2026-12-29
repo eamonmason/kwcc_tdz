@@ -64,6 +64,7 @@ The system distinguishes between race events and group rides:
 
 - **Race Detection**: Uses regex pattern `\brace\b` (case-insensitive) on event names
 - **2027**: Race events excluded from every stage (only group rides count)
+- **Ride Together**: Events with "Ride Together" in the name never count, because Zwift keeps everyone in one bunch
 
 ### Time Penalties
 
