@@ -18,8 +18,10 @@ logger = logging.getLogger(__name__)
 
 # ZwiftPower keeps correcting an event for a few hours after it starts
 SETTLE_PERIOD = timedelta(hours=12)
-# Concurrent stages share events, so reuse what this run has just fetched
-FRESH_PERIOD = timedelta(minutes=5)
+# Most riders finish, and most corrections are made, this soon after the start
+BUSY_PERIOD = timedelta(hours=3)
+# How often scheduled runs look at an event after that, until it settles
+QUIET_INTERVAL = timedelta(minutes=30)
 
 # The only fields the results parser reads
 KEPT_FIELDS = (
@@ -38,6 +40,11 @@ KEPT_FIELDS = (
     "avg_hr",
     "hr",
 )
+
+
+def is_settled(started_at: datetime, now: datetime) -> bool:
+    """Check whether ZwiftPower has finished correcting an event's times."""
+    return now >= as_utc(started_at) + SETTLE_PERIOD
 
 
 class StoredResults(NamedTuple):
@@ -59,7 +66,11 @@ class EventResultsCache:
     """
 
     def __init__(
-        self, bucket: str, tour_id: str, s3_client: "S3Client | None" = None
+        self,
+        bucket: str,
+        tour_id: str,
+        s3_client: "S3Client | None" = None,
+        scheduled: bool = False,
     ) -> None:
         """
         Initialize the cache.
@@ -68,9 +79,13 @@ class EventResultsCache:
             bucket: S3 bucket name
             tour_id: Tour the events belong to
             s3_client: Optional boto3 S3 client (for testing)
+            scheduled: Whether this is one of the runs every few minutes, which
+                look less often at events that have probably finished
         """
         self.bucket = bucket
         self.prefix = f"raw/results/{tour_id}"
+        self.scheduled = scheduled
+        self.run_started = datetime.now(UTC)
         self.event_times: dict[str, datetime] = {}
         self._s3_client = s3_client
 
@@ -102,10 +117,14 @@ class EventResultsCache:
         if stored is None:
             return None
 
+        # Concurrent stages share events, so reuse what this run has fetched
+        current = stored.fetched_at >= self.run_started
         started_at = self.event_times.get(event_id)
-        settled = started_at and stored.fetched_at >= started_at + SETTLE_PERIOD
-        fresh = datetime.now(UTC) - stored.fetched_at <= FRESH_PERIOD
-        return stored.results if settled or fresh else None
+        if started_at:
+            current |= is_settled(started_at, stored.fetched_at)
+            if self.scheduled and self.run_started >= started_at + BUSY_PERIOD:
+                current |= self.run_started - stored.fetched_at < QUIET_INTERVAL
+        return stored.results if current else None
 
     def get_last_known(self, event_id: str) -> list[JsonObject] | None:
         """Get stored results however old, for when ZwiftPower is unavailable."""

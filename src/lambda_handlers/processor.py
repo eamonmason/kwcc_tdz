@@ -12,19 +12,19 @@ import boto3
 
 from src.config import get_tour_config
 from src.generator import WebsiteGenerator
+from src.generator.site import LIVE_FILE, build_site
 from src.json_types import JsonObject
 from src.models import RiderRegistry, StageResult
+from src.models.site_state import SiteState
 from src.models.tour import STAGE_ORDER
-from src.persistence import load_rider_registry
-from src.processor import build_tour_standings
-from src.processor.gc_standings import get_latest_stage
+from src.persistence import load_rider_registry, md5_tag, put_if_changed
 from src.processor.regroup import (
     GroupedResults,
     apply_registry,
     parse_manual_result,
-    results_for_gc,
     split_and_rank,
 )
+from src.site_password import update_site_password
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -32,6 +32,17 @@ logger.setLevel(logging.INFO)
 # AWS clients
 s3_client = boto3.client("s3")
 cloudfront_client = boto3.client("cloudfront")
+
+CONTENT_TYPES = {
+    ".html": "text/html",
+    ".css": "text/css",
+    ".js": "application/javascript",
+    ".json": "application/json",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".svg": "image/svg+xml",
+    ".ico": "image/x-icon",
+}
 
 
 def load_stage_results_from_s3(
@@ -189,43 +200,61 @@ def load_all_results_from_s3(
     return loaded
 
 
-def upload_directory_to_s3(local_dir: str, bucket: str) -> int:
-    """Upload directory contents to S3."""
-    local_path = Path(local_dir)
-    uploaded = 0
-
-    content_types = {
-        ".html": "text/html",
-        ".css": "text/css",
-        ".js": "application/javascript",
-        ".json": "application/json",
-        ".png": "image/png",
-        ".jpg": "image/jpeg",
-        ".svg": "image/svg+xml",
-        ".ico": "image/x-icon",
+def get_stored_tags(bucket: str) -> dict[str, str]:
+    """Get the ETag of every file in a bucket."""
+    pages = s3_client.get_paginator("list_objects_v2").paginate(Bucket=bucket)
+    return {
+        item["Key"]: item["ETag"].strip('"')
+        for page in pages
+        for item in page.get("Contents", [])
     }
 
-    for file_path in local_path.rglob("*"):
-        if file_path.is_file():
-            key = str(file_path.relative_to(local_path))
-            content_type = content_types.get(
-                file_path.suffix, "application/octet-stream"
-            )
 
-            s3_client.upload_file(
-                str(file_path),
-                bucket,
-                key,
-                ExtraArgs={
-                    "ContentType": content_type,
-                    # Lets new results show within a minute with no invalidation
-                    "CacheControl": "public, max-age=60",
-                },
-            )
-            uploaded += 1
-            logger.debug(f"Uploaded: {key}")
+def upload_directory_to_s3(local_dir: str, bucket: str) -> int:
+    """
+    Upload the files in a directory that S3 does not already have.
+
+    live.json goes last, so that it never tells open pages about a new page before
+    that page is there.
+    """
+    local_path = Path(local_dir)
+    stored = get_stored_tags(bucket)
+    uploaded = 0
+
+    files = [path for path in local_path.rglob("*") if path.is_file()]
+    for path in sorted(files, key=lambda path: (path.name == LIVE_FILE, path)):
+        key = str(path.relative_to(local_path))
+        content = path.read_bytes()
+        if stored.get(key) == md5_tag(content):
+            continue
+
+        changes_often = path.suffix in (".html", ".json")
+        s3_client.put_object(
+            Bucket=bucket,
+            Key=key,
+            Body=content,
+            ContentType=CONTENT_TYPES.get(path.suffix, "application/octet-stream"),
+            # Lets new results show within seconds with no invalidation
+            CacheControl=f"public, max-age={15 if changes_often else 60}",
+        )
+        uploaded += 1
+        logger.debug(f"Uploaded: {key}")
 
     return uploaded
+
+
+def load_site_state(bucket: str, key: str) -> SiteState | None:
+    """Load what the website showed after the last run, if that is known."""
+    try:
+        response = s3_client.get_object(Bucket=bucket, Key=key)
+    except s3_client.exceptions.NoSuchKey:
+        return None
+    try:
+        return SiteState.model_validate_json(response["Body"].read())
+    except ValueError as e:
+        # The website matters more than its list of changes, which starts again
+        logger.error(f"Could not read s3://{bucket}/{key}: {e}")
+        return None
 
 
 def invalidate_cloudfront(distribution_id: str) -> str | None:
@@ -267,6 +296,14 @@ def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
         raise ValueError("DATA_BUCKET and WEBSITE_BUCKET must be configured")
 
     try:
+        password_error = None
+        try:
+            update_site_password(s3_client, data_bucket)
+        except Exception as e:
+            # Update the results first, then report the failure
+            logger.error(f"Could not update the website password: {e}")
+            password_error = e
+
         # Get tour config
         tour_config = get_tour_config()
         tour_id = tour_config.tour_id
@@ -285,14 +322,6 @@ def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
             f"{len(uncategorized_results)} stages with Uncategorized"
         )
 
-        # Stage status comes from the dates, not from which stages have results
-        closed_stages = [s.number for s in tour_config.completed_stages]
-        active_stages = [s.number for s in tour_config.current_stages]
-        if active_stages:
-            current_stage = active_stages[-1]
-        else:
-            current_stage = closed_stages[-1] if closed_stages else STAGE_ORDER[0]
-
         stage_results: dict[str, GroupedResults] = {}
         for stage in STAGE_ORDER:
             group_a = group_a_results.get(stage, [])
@@ -301,19 +330,8 @@ def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
             if group_a or group_b or uncat:
                 stage_results[stage] = (group_a, group_b, uncat)
 
-        # Build tour standings (include guests for client-side filtering)
-        last_updated = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
-        latest_stage = get_latest_stage(closed_stages, group_a_results, group_b_results)
-        tour_standings = build_tour_standings(
-            *results_for_gc(stage_results, registry, latest_stage),
-            closed_stages,
-            current_stage,
-            last_updated,
-            is_stage_in_progress=bool(active_stages),
-            include_guests=True,  # Include guests so they can be toggled on/off
-            active_stages=active_stages,
-            is_provisional=not tour_config.is_final,
-        )
+        state_key = f"state/{tour_id}/site.json"
+        checked_at = (event or {}).get("checked_at")
 
         # Generate website
         with TemporaryDirectory() as temp_dir:
@@ -321,20 +339,23 @@ def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
                 output_dir=temp_dir,
                 tour_name=tour_config.name,
             )
-
-            # Generate all pages
-            generated_files = generator.generate_all(
+            state, generated_files = build_site(
+                generator,
                 stage_results,
-                tour_standings,
-                tour_config,
                 registry,
+                tour_config,
+                load_site_state(data_bucket, state_key),
+                now=datetime.now(UTC),
+                checked_at=datetime.fromisoformat(checked_at) if checked_at else None,
             )
-
             logger.info(f"Generated {len(generated_files)} files")
 
             # Upload to S3
             uploaded = upload_directory_to_s3(temp_dir, website_bucket)
             logger.info(f"Uploaded {uploaded} files to s3://{website_bucket}")
+
+        # Save this only once the website shows it, so that no change is missed
+        put_if_changed(s3_client, data_bucket, state_key, state.model_dump_json())
 
         # Scheduled runs rely on the short cache lifetime. Invalidating on each
         # one would exceed the 1,000 free paths a month.
@@ -345,6 +366,11 @@ def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
         if problems:
             # The website is up to date without them, but someone must fix them
             raise ValueError(f"Manual results not used: {problems}")
+
+        if password_error:
+            raise RuntimeError("Could not update the website password") from (
+                password_error
+            )
 
         return {
             "statusCode": 200,

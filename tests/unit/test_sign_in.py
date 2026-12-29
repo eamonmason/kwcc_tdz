@@ -59,7 +59,7 @@ class FakeSites:
         return httpx.Response(302, headers={"location": self.return_address})
 
 
-def _sign_in(sites: FakeSites, password: str = PASSWORD) -> bool:
+def sign_in(sites: FakeSites, password: str = PASSWORD) -> bool:
     client = ZwiftPowerClient("rider@example.com", password)
     with httpx.Client(
         base_url=ZWIFTPOWER_BASE_URL,
@@ -71,15 +71,15 @@ def _sign_in(sites: FakeSites, password: str = PASSWORD) -> bool:
 
 
 def test_sign_in_works() -> None:
-    assert _sign_in(FakeSites())
+    assert sign_in(FakeSites())
 
 
 def test_wrong_password_is_reported(caplog: pytest.LogCaptureFixture) -> None:
-    assert not _sign_in(FakeSites(), "wrong")
+    assert not sign_in(FakeSites(), "wrong")
     assert "Zwift did not accept the login: Invalid username" in caplog.text
 
 
 def test_zwiftpower_refusal_is_reported(caplog: pytest.LogCaptureFixture) -> None:
-    assert not _sign_in(FakeSites(account_error="Your account is not linked"))
+    assert not sign_in(FakeSites(account_error="Your account is not linked"))
     assert "but ZwiftPower did not: Your account is not linked" in caplog.text
     assert PASSWORD not in caplog.text

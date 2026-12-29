@@ -1,5 +1,7 @@
 """Data stack with S3 buckets and CloudFront CDN."""
 
+from pathlib import Path
+
 from aws_cdk import (
     CfnOutput,
     Duration,
@@ -20,6 +22,8 @@ from aws_cdk import (
     aws_s3 as s3,
 )
 from constructs import Construct
+
+PASSWORD_CHECK_FILE = Path(__file__).parent.parent / "edge" / "site_password.js"
 
 
 class DataStack(Stack):
@@ -86,6 +90,23 @@ class DataStack(Stack):
                 certificate_arn=certificate_arn,
             )
 
+        # Ask for the site password on every request, including those for cached
+        # files. The results processor puts the key in the store, so the password
+        # is never in this template, and changing it needs no deployment
+        self.password_store = cloudfront.KeyValueStore(
+            self,
+            "SitePasswordStore",
+            comment="Key made from the site password",
+        )
+        password_check = cloudfront.Function(
+            self,
+            "SitePasswordCheck",
+            comment="Ask for the site password",
+            code=cloudfront.FunctionCode.from_file(file_path=str(PASSWORD_CHECK_FILE)),
+            runtime=cloudfront.FunctionRuntime.JS_2_0,
+            key_value_store=self.password_store,
+        )
+
         self.distribution = cloudfront.Distribution(
             self,
             "WebsiteDistribution",
@@ -96,6 +117,12 @@ class DataStack(Stack):
                 cache_policy=cloudfront.CachePolicy.CACHING_OPTIMIZED,
                 allowed_methods=cloudfront.AllowedMethods.ALLOW_GET_HEAD,
                 cached_methods=cloudfront.CachedMethods.CACHE_GET_HEAD,
+                function_associations=[
+                    cloudfront.FunctionAssociation(
+                        function=password_check,
+                        event_type=cloudfront.FunctionEventType.VIEWER_REQUEST,
+                    )
+                ],
             ),
             default_root_object="index.html",
             price_class=cloudfront.PriceClass.PRICE_CLASS_100,

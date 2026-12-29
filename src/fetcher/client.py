@@ -31,6 +31,9 @@ EVENT_LISTS = (
     "/api3.php?do=zwift_event_list_results",
 )
 DEFAULT_TIMEOUT = 30.0
+# Sign-ins kept between runs, by username. Lambda usually runs the next one in the
+# same process, so this saves signing in to Zwift every few minutes
+_saved_sessions: dict[str, httpx.Cookies] = {}
 MAX_RETRIES = 3
 RETRY_DELAY = 5.0
 
@@ -68,6 +71,8 @@ class ZwiftPowerClient:
         # Event results fetched from ZwiftPower, to tell an outage from one bad event
         self.results_fetched = 0
         self.results_failed = 0
+        # Whether to read both event lists, or only the live one if it works
+        self.read_all_event_lists = True
         self._client: httpx.Client | None = None
         self._authenticated = False
 
@@ -106,6 +111,8 @@ class ZwiftPowerClient:
         """
         Authenticate with ZwiftPower using Zwift OAuth SSO.
 
+        A sign-in from an earlier run is used again while ZwiftPower accepts it.
+
         Returns:
             True if authentication successful
 
@@ -115,6 +122,10 @@ class ZwiftPowerClient:
         if not self.username or not self.password:
             logger.warning("No credentials provided, continuing without auth")
             return False
+
+        if self._resume_session(self.username):
+            logger.info("Still signed in to ZwiftPower")
+            return True
 
         logger.info("Authenticating with ZwiftPower via Zwift OAuth...")
 
@@ -188,11 +199,34 @@ class ZwiftPowerClient:
                 return False
 
             self._authenticated = True
+            _saved_sessions[self.username] = httpx.Cookies(self.client.cookies)
             logger.info("Successfully authenticated with ZwiftPower via OAuth")
             return True
 
         except httpx.HTTPError as e:
             raise ZwiftPowerAuthError(f"OAuth authentication failed: {e}") from e
+
+    def forget_sign_in(self) -> None:
+        """Sign in afresh next time, such as to test a new password."""
+        _saved_sessions.pop(self.username or "", None)
+
+    def _resume_session(self, username: str) -> bool:
+        """Use the last run's sign-in, if there is one and it still works."""
+        cookies = _saved_sessions.pop(username, None)
+        if cookies is None:
+            return False
+        self.client.cookies = cookies
+        try:
+            response = self.client.get("/events.php")
+            works = response.is_success and "Login Required" not in response.text
+        except httpx.HTTPError:
+            works = False
+        if works:
+            self._authenticated = True
+            _saved_sessions[username] = httpx.Cookies(self.client.cookies)
+        else:
+            self.client.cookies = httpx.Cookies()
+        return works
 
     def get(
         self,
@@ -332,7 +366,8 @@ class ZwiftPowerClient:
 
         ZwiftPower has a live list of the last 3 days, and a list of the last 7
         days that is made about once an hour. The live one has new events
-        sooner. The other finds events missed if the fetcher was not running.
+        sooner. The other finds events missed if the fetcher was not running. If
+        read_all_event_lists is off, it is only read if the live one fails.
 
         Returns:
             List of event dictionaries
@@ -342,7 +377,9 @@ class ZwiftPowerClient:
         """
         events: dict[str, dict[str, Any]] = {}
         errors = []
-        for path in EVENT_LISTS:
+        for path in EVENT_LISTS if self.read_all_event_lists else EVENT_LISTS[::-1]:
+            if events and not self.read_all_event_lists:
+                break
             try:
                 rows = self._get_data([path])
             except ZwiftPowerConnectionError as e:

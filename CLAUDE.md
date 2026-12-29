@@ -58,6 +58,7 @@ kwcc_tdz/
 │   └── processor/       # Handicap/penalty calculation
 ├── infrastructure/      # AWS CDK stacks
 │   ├── app.py          # CDK app entry point
+│   ├── edge/           # Password check that CloudFront runs
 │   └── stacks/         # DataStack, ComputeStack, GitHubActionsStack
 ├── static/             # CSS/JS assets
 ├── tests/unit/         # Unit tests
@@ -79,7 +80,7 @@ kwcc_tdz/
 
 ## Data Flow
 
-1. **EventBridge** triggers `data-fetcher` Lambda every 15 minutes, from :05 past the hour
+1. **EventBridge** triggers `data-fetcher` Lambda every 3 minutes
 2. Lambda checks for event IDs in S3, or dynamically discovers them from ZwiftPower API
 3. Lambda fetches results from ZwiftPower API for all discovered events
 4. Results processed:
@@ -89,21 +90,48 @@ kwcc_tdz/
    - Apply handicap adjustments
 5. Stored as JSON in S3 (`results/tdz-2027/stage_X_group_Y.json`)
 6. `processor` Lambda generates static HTML from processed results
-7. Website uploaded to S3, CloudFront cache invalidated
-8. Website accessible at `https://tdz.kingstonwheelers.cc`
+7. Changed files uploaded to S3. Pages are cached for 15 seconds. Only manual runs invalidate the CloudFront cache, because AWS charges for more than 1,000 a month
+8. Website accessible at `https://tdz.kingstonwheelers.cc`, with a password
 
 A stage opens and closes at 16:00 UTC on a Monday. A ride that starts exactly when it closes is
 too late. A stage is fetched, and shown as provisional, until 24 hours after it closes.
-New events come from two ZwiftPower lists: a live one of the last 3 days, and one of the last 7 days made
-about once an hour. If the fetcher is off for more than 7 days, older events are not found.
-Each event's results are kept in `raw/results/{tour_id}/` for every rider, and are not
-fetched again once the event is 12 hours old. Riders added late are scored from these.
+New events come from two ZwiftPower lists: a live one of the last 3 days, read on every run, and one of
+the last 7 days, read once an hour. If the fetcher is off for more than 7 days, older events are not found.
+Each event's results are kept in `raw/results/{tour_id}/` for every rider. Riders added late are scored
+from these. Scheduled runs fetch an event's results:
+
+- on every run, until 3 hours after it starts
+- every 30 minutes, until 12 hours after it starts
+- not at all after that
+
+Manual runs fetch every event that started less than 12 hours ago.
+
+A scheduled run stops if another run is still going. The lock is `state/{tour_id}/run_lock.txt`, and is
+ignored after 15 minutes in case a run was cut off. Manual runs always go ahead.
 
 ### Data Fetcher Payload Options
 
 - `{"stage_override": "2"}`: process one stage
 - `{"stage_override": "all"}`: process every stage that has started. Use after changing riders or rules
 - `{"check_only": true}`: test the ZwiftPower sign-in without changing results
+
+## Live Pages
+
+- `live.json` holds the time of the last check with no failure, and a version for each page. `static/js/live.js` reads it every 30 seconds and swaps the page's `<main>` if its version has changed
+- A page's version is made from its content. Do not put the current time in a page, or every open page will update on every run
+- Page scripts go in `window.setUpPage`, which runs again after each update
+- `state/{tour_id}/site.json` holds what the website showed last time. "What's changed" comes from comparing it with now. If the file is missing, the next run lists no changes and starts again
+- "Find me" cards are in the home page for every rider, and hidden. The browser remembers the choice, so nothing is sent
+- Times are marked provisional until the event is 12 hours old
+
+## Website Password
+
+- Kept only in Parameter Store, encrypted, in `/kwcc-tdz/site-password-prod`. Save or change it with `scripts/aws_setup.py save-site-password`, which asks for it. No deployment is needed
+- `infrastructure/edge/site_password.js` runs in CloudFront before every request. The browser makes a key from the password (PBKDF2) and sends that, never the password. If it is right, it gets a cookie for 180 days. The page and `make_key` in `src/site_password.py` must make the same key
+- On each run the processor compares the parameter with `state/site_password.json`. If it has changed, a key made from it goes to a CloudFront key-value store (`src/site_password.py`). Cookies for the old password stop working
+- Until a password is saved, the website shows only "The password has not been set up yet", and the processor updates the pages and then fails, which raises the alarm
+- The CI environment uses the same password
+- To put the key in the store again, delete `state/site_password.json` and run the processor
 
 ## Handicap System
 
@@ -246,7 +274,7 @@ When `event_ids.json` is empty or missing for a stage:
    - Contains "Tour de Zwift" (+2 points)
    - Within stage date range (+3 points)
    - Excludes "run" events and "advanced" variants
-4. Returns up to 12 highest-scoring events
+4. Returns every matching event, highest score first
 5. Fetches event names for race detection
 
 Discovery is fully automated - no manual configuration required for new stages.
@@ -290,15 +318,21 @@ uv run python scripts/run_local.py
 # Opens browser at http://localhost:8000
 ```
 
+To try the website with made-up riders, and a new result every 15 seconds:
+
+```bash
+uv run python scripts/run_local.py --demo
+```
+
 Data is cached in `data/cache/` directory. Use `--force` to refresh cached data.
 
 ## Environments
 
 The project supports multiple environments via CDK context:
 
-| Environment | Branch | Domain | Schedule | ZwiftPower login |
+| Environment | Branch | Domain | Schedule | Login and password |
 |-------------|--------|--------|----------|---------|
-| `prod` | `main` | `tdz.kingstonwheelers.cc` | Every 15 minutes | Own parameter |
+| `prod` | `main` | `tdz.kingstonwheelers.cc` | Every 3 minutes | Own parameters |
 | `ci` | `develop` | `ci-tdz.kingstonwheelers.cc` | Manual only | Shares prod |
 
 ### CDK Commands for Different Environments

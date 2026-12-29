@@ -117,7 +117,7 @@
 
 <div class="stage-selector">
     <label for="stage-select">View GC after Stage:</label>
-    <select id="stage-select">
+    <select id="stage-select" data-closed="{{ closed_stages|join(' ') }}" data-active="{{ active_stages|join(' ') }}" data-provisional="{{ 'true' if is_provisional else 'false' }}">
         {% for stage_num in available_stages %}
         <option value="{{ stage_num }}" {% if stage_num == default_stage %}selected{% endif %}>
             Stage {{ stage_num }}
@@ -227,13 +227,14 @@
 <script>
 {% include "_ranking.js" %}
 
-(function() {
+// live.js calls this when the page opens, and after it shows new results
+window.setUpPage = function() {
     const stageSelect = document.getElementById('stage-select');
     const subtitle = document.getElementById('gc-subtitle');
     const stageOrder = {{ stage_order | tojson }};
-    const closedStages = {{ closed_stages | tojson }};
-    const activeStages = {{ active_stages | tojson }};
-    const isProvisional = {{ is_provisional | tojson }};
+    const closedStages = stageSelect.dataset.closed.split(' ');
+    const activeStages = stageSelect.dataset.active.split(' ');
+    const isProvisional = stageSelect.dataset.provisional === 'true';
 
     // Show how far each rider moved since the stage before
     function showPositionChange(row, change, prevStage) {
@@ -295,6 +296,6 @@
     setUpGuestFilter(rankAll);
     showStageGC(stageSelect.value);
     stageSelect.addEventListener('change', () => showStageGC(stageSelect.value));
-})();
+};
 </script>
 {% endblock %}

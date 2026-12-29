@@ -20,11 +20,20 @@ from src.json_types import JsonObject
 from src.models import DEFAULT_PENALTY_CONFIG, RiderRegistry, StageResult
 from src.models.penalty import as_utc
 from src.models.tour import Stage, TourConfig
-from src.persistence import EventResultsCache, RawEventStore, load_rider_registry
+from src.persistence import (
+    EventResultsCache,
+    RawEventStore,
+    load_rider_registry,
+    put_if_changed,
+    run_lock,
+)
 from src.processor import process_stage_results
 
 # Most event names to look up in one run, as each needs a page request
 MAX_NAME_LOOKUPS = 50
+# ZwiftPower makes its 7-day event list about once an hour, so scheduled runs read
+# it only in the first few minutes of each hour. The rest use the live list
+FULL_LIST_MINUTES = 3
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -69,18 +78,19 @@ def save_results_to_s3(
     key = f"results/{tour_id}/stage_{stage}_group_{group}.json"
     data = [r.model_dump(mode="json") for r in results]
 
-    s3_client.put_object(
-        Bucket=bucket,
-        Key=key,
-        Body=json.dumps(data, indent=2, default=str),
-        ContentType="application/json",
-    )
-
-    logger.info(f"Saved {len(results)} results to s3://{bucket}/{key}")
+    content = json.dumps(data, indent=2, default=str)
+    if put_if_changed(s3_client, bucket, key, content):
+        logger.info(f"Saved {len(results)} results to s3://{bucket}/{key}")
 
 
-def invoke_processor_lambda() -> None:
-    """Invoke the results processor Lambda to generate the website."""
+def invoke_processor_lambda(checked_at: datetime | None) -> None:
+    """
+    Invoke the results processor Lambda to generate the website.
+
+    Args:
+        checked_at: When ZwiftPower was checked, or None if that failed. The
+            website shows this, so that nobody trusts results that are out of date
+    """
     processor_arn = os.environ.get("PROCESSOR_LAMBDA_ARN", "")
     if not processor_arn:
         logger.warning(
@@ -92,7 +102,12 @@ def invoke_processor_lambda() -> None:
         response = lambda_client.invoke(
             FunctionName=processor_arn,
             InvocationType="Event",  # Async invocation
-            Payload=json.dumps({"source": "data_fetcher"}),
+            Payload=json.dumps(
+                {
+                    "source": "data_fetcher",
+                    "checked_at": checked_at.isoformat() if checked_at else None,
+                }
+            ),
         )
         logger.info(f"Invoked processor Lambda, status: {response['StatusCode']}")
     except Exception as e:
@@ -251,6 +266,151 @@ def select_stages(tour_config: TourConfig, override: str | int | None) -> list[S
     return [stage]
 
 
+def fetch_stages(
+    tour_config: TourConfig,
+    stages: list[Stage],
+    data_bucket: str,
+    scheduled: bool = False,
+    check_only: bool = False,
+) -> JsonObject:
+    """
+    Fetch and save the results of some stages, then update the website.
+
+    Args:
+        tour_config: Tour configuration
+        stages: Stages to process
+        data_bucket: S3 bucket for data storage
+        scheduled: Whether this is one of the runs every few minutes, which ask
+            ZwiftPower only for what is likely to have changed
+        check_only: Whether to stop after testing the sign-in and event list
+
+    Raises:
+        Exception: Any failure, after saving the results that could be captured
+    """
+    tour_id = tour_config.tour_id
+    config_prefix = tour_config.config_prefix
+
+    username = password = None
+    login_error = None
+    try:
+        username, password = get_zwiftpower_credentials()
+    except Exception as e:
+        if check_only:
+            raise
+        # Try without signing in, then report the failure
+        logger.error(f"Could not read the ZwiftPower login: {e}")
+        login_error = e
+    started = datetime.now(UTC)
+    cache = EventResultsCache(data_bucket, tour_id, scheduled=scheduled)
+
+    with ZwiftPowerClient(username, password, results_cache=cache) as client:
+        client.read_all_event_lists = (
+            not scheduled or started.minute < FULL_LIST_MINUTES
+        )
+        if check_only:
+            client.forget_sign_in()
+        try:
+            signed_in = client.authenticate()
+        except Exception as e:
+            logger.error(f"ZwiftPower sign-in error: {e}")
+            signed_in = False
+        if not signed_in:
+            logger.error("ZwiftPower sign-in failed, trying without it")
+
+        if check_only:
+            found = client.get_events_with_results()
+            return {
+                "statusCode": 200,
+                "body": json.dumps(
+                    {"signed_in": signed_in, "events_with_results": len(found)}
+                ),
+            }
+
+        # Config is per tour: another year's riders or events must not be used
+        rider_registry = load_rider_registry(s3_client, data_bucket, config_prefix)
+        if not rider_registry.riders:
+            # Still capture events, so they are scored once riders are added
+            logger.warning("No rider list for this tour: capturing events only")
+
+        event_ids = load_event_ids_from_s3(
+            data_bucket, f"{config_prefix}/event_ids.json"
+        )
+
+        raw_store = RawEventStore(data_bucket, tour_id=tour_id)
+        all_events = raw_store.load_events()
+        discovery_error = None
+        try:
+            discovered = search_events_api(client, "Tour de Zwift")
+            all_events = raw_store.merge_events(all_events, discovered)
+            raw_store.save_events(all_events)
+        except Exception as e:
+            # Carry on with the events already known, then report the failure
+            logger.error(f"Event discovery failed: {e}")
+            discovery_error = e
+
+        event_names = raw_store.get_event_names(all_events)
+        event_timestamps = {
+            event_id: datetime.fromtimestamp(data["timestamp"], tz=UTC)
+            for event_id, data in all_events.items()
+            if data.get("timestamp")
+        }
+        event_timestamps.update(
+            load_event_timestamps_from_s3(
+                data_bucket, f"{config_prefix}/event_timestamps.json"
+            )
+        )
+        cache.event_times = event_timestamps
+
+        results_by_stage = {}
+        stage_errors = []
+        for stage in stages:
+            try:
+                results_by_stage[stage.number] = process_single_stage(
+                    client,
+                    stage,
+                    data_bucket,
+                    tour_id,
+                    event_ids,
+                    event_timestamps,
+                    event_names,
+                    all_events,
+                    rider_registry,
+                )
+            except Exception as e:
+                # One stage must not stop the others being captured
+                logger.exception(f"Stage {stage.number} failed: {e}")
+                stage_errors.append(stage.number)
+
+    failure = None
+    if login_error:
+        failure = "Could not read the ZwiftPower login"
+    elif discovery_error:
+        failure = "Event discovery failed"
+    elif stage_errors:
+        failure = f"Stages failed: {stage_errors}"
+    elif client.results_failed and not client.results_fetched:
+        failure = f"No event results could be fetched ({client.results_failed} tried)"
+
+    # Always regenerate the website, so that stage status is right even before the
+    # first results
+    invoke_processor_lambda(None if failure else started)
+    if failure:
+        raise RuntimeError(failure) from login_error or discovery_error
+
+    return {
+        "statusCode": 200,
+        "body": json.dumps(
+            {
+                "message": "Success",
+                "signed_in": signed_in,
+                "riders": len(rider_registry.riders),
+                "events_known": len(all_events),
+                "results_by_stage": results_by_stage,
+            }
+        ),
+    }
+
+
 def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
     """
     Lambda handler for fetching ZwiftPower results.
@@ -276,129 +436,26 @@ def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
 
     try:
         tour_config = get_tour_config()
-        tour_id = tour_config.tour_id
-        config_prefix = tour_config.config_prefix
         check_only = bool(event.get("check_only"))
         stages = select_stages(tour_config, event.get("stage_override"))
 
         if not stages and not check_only:
             logger.info("No stages to fetch")
             # Keep the website up to date, and restore it if files are missing
-            invoke_processor_lambda()
+            invoke_processor_lambda(datetime.now(UTC))
             return {"statusCode": 200, "body": "No active stages"}
 
-        username = password = None
-        login_error = None
-        try:
-            username, password = get_zwiftpower_credentials()
-        except Exception as e:
-            if check_only:
-                raise
-            # Try without signing in, then report the failure
-            logger.error(f"Could not read the ZwiftPower login: {e}")
-            login_error = e
-        cache = EventResultsCache(data_bucket, tour_id)
+        if check_only:
+            return fetch_stages(tour_config, stages, data_bucket, check_only=True)
 
-        with ZwiftPowerClient(username, password, results_cache=cache) as client:
-            try:
-                signed_in = client.authenticate()
-            except Exception as e:
-                logger.error(f"ZwiftPower sign-in error: {e}")
-                signed_in = False
-            if not signed_in:
-                logger.error("ZwiftPower sign-in failed, trying without it")
-
-            if check_only:
-                found = client.get_events_with_results()
-                return {
-                    "statusCode": 200,
-                    "body": json.dumps(
-                        {"signed_in": signed_in, "events_with_results": len(found)}
-                    ),
-                }
-
-            # Config is per tour: another year's riders or events must not be used
-            rider_registry = load_rider_registry(s3_client, data_bucket, config_prefix)
-            if not rider_registry.riders:
-                # Still capture events, so they are scored once riders are added
-                logger.warning("No rider list for this tour: capturing events only")
-
-            event_ids = load_event_ids_from_s3(
-                data_bucket, f"{config_prefix}/event_ids.json"
-            )
-
-            raw_store = RawEventStore(data_bucket, tour_id=tour_id)
-            all_events = raw_store.load_events()
-            discovery_error = None
-            try:
-                discovered = search_events_api(client, "Tour de Zwift")
-                all_events = raw_store.merge_events(all_events, discovered)
-                raw_store.save_events(all_events)
-            except Exception as e:
-                # Carry on with the events already known, then report the failure
-                logger.error(f"Event discovery failed: {e}")
-                discovery_error = e
-
-            event_names = raw_store.get_event_names(all_events)
-            event_timestamps = {
-                event_id: datetime.fromtimestamp(data["timestamp"], tz=UTC)
-                for event_id, data in all_events.items()
-                if data.get("timestamp")
-            }
-            event_timestamps.update(
-                load_event_timestamps_from_s3(
-                    data_bucket, f"{config_prefix}/event_timestamps.json"
-                )
-            )
-            cache.event_times = event_timestamps
-
-            results_by_stage = {}
-            stage_errors = []
-            for stage in stages:
-                try:
-                    results_by_stage[stage.number] = process_single_stage(
-                        client,
-                        stage,
-                        data_bucket,
-                        tour_id,
-                        event_ids,
-                        event_timestamps,
-                        event_names,
-                        all_events,
-                        rider_registry,
-                    )
-                except Exception as e:
-                    # One stage must not stop the others being captured
-                    logger.exception(f"Stage {stage.number} failed: {e}")
-                    stage_errors.append(stage.number)
-
-        # Always regenerate the website, so that stage status and "last updated"
-        # are right even before the first results
-        invoke_processor_lambda()
-
-        if login_error:
-            raise RuntimeError("Could not read the ZwiftPower login") from login_error
-        if discovery_error:
-            raise RuntimeError("Event discovery failed") from discovery_error
-        if stage_errors:
-            raise RuntimeError(f"Stages failed: {stage_errors}")
-        if client.results_failed and not client.results_fetched:
-            raise RuntimeError(
-                f"No event results could be fetched ({client.results_failed} tried)"
-            )
-
-        return {
-            "statusCode": 200,
-            "body": json.dumps(
-                {
-                    "message": "Success",
-                    "signed_in": signed_in,
-                    "riders": len(rider_registry.riders),
-                    "events_known": len(all_events),
-                    "results_by_stage": results_by_stage,
-                }
-            ),
-        }
+        scheduled = event.get("source") == "aws.events"
+        with run_lock(
+            s3_client, data_bucket, tour_config.tour_id, wait=scheduled
+        ) as go_ahead:
+            if not go_ahead:
+                logger.info("Skipped, because another run is in progress")
+                return {"statusCode": 200, "body": "Another run is in progress"}
+            return fetch_stages(tour_config, stages, data_bucket, scheduled)
 
     except Exception as e:
         logger.exception(f"Error fetching results: {e}")

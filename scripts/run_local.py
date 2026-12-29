@@ -1,27 +1,24 @@
 #!/usr/bin/env python3
 """Run the KWCC TdZ website locally for testing."""
 
-import http.server
+import argparse
 import json
-import socketserver
+import shutil
+import threading
 import webbrowser
-from datetime import datetime, timedelta
+from datetime import UTC, datetime
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from scripts.demo_season import DemoSeason
 from src.config import get_tour_config, load_handicaps_from_json, load_riders_from_csv
 from src.generator import WebsiteGenerator
-from src.models import (
-    DEFAULT_PENALTY_CONFIG,
-    RaceResult,
-    Rider,
-    RiderRegistry,
-    StageResult,
-)
+from src.generator.site import LIVE_FILE, build_site
+from src.models import RiderRegistry, StageResult
+from src.models.site_state import SiteState
 from src.models.tour import STAGE_ORDER
-from src.processor import build_tour_standings, process_stage_results
-from src.processor.gc_standings import get_latest_stage
-from src.processor.regroup import GroupedResults, results_for_gc
 
 # Paths
 PROJECT_ROOT = Path(__file__).parent.parent
@@ -63,369 +60,124 @@ def load_all_cached_results() -> (
     return results if results else None
 
 
-def create_sample_race_results(
-    rider_registry: RiderRegistry, stage_number: str
-) -> list[RaceResult]:
-    """Create sample race results for testing."""
-    import random
-
-    results = []
-    base_time = 2400  # 40 minutes base
-
-    stage = get_tour_config().get_stage(stage_number)
-    if stage is None:
-        raise ValueError(f"Unknown stage: {stage_number}")
-
-    for rider in rider_registry.riders:
-        # Add some randomness to times
-        time_variance = random.randint(-300, 600)  # -5 to +10 minutes
-        raw_time = base_time + time_variance
-
-        # Simulate some riders doing Monday 5pm event (penalty)
-        is_penalty_event = random.random() < 0.2  # 20% chance
-
-        if is_penalty_event:
-            # Monday 5pm
-            timestamp = stage.start_datetime.replace(hour=17)
-        else:
-            # Tuesday 6pm (no penalty)
-            timestamp = stage.start_datetime.replace(hour=18) + timedelta(days=1)
-
-        result = RaceResult(
-            rider_id=rider.zwiftpower_id,
-            rider_name=rider.name,
-            stage_number=stage_number,
-            event_id=f"sample_{stage_number}_{rider.zwiftpower_id}",
-            raw_time_seconds=raw_time,
-            finish_position=1,  # Will be recalculated
-            timestamp=timestamp,
-        )
-        results.append(result)
-
-    return results
-
-
-def generate_website_from_cache(output_dir: Path) -> tuple[list[Path] | None, bool]:
-    """Generate website from cached ZwiftPower data.
-
-    Returns:
-        Tuple of (generated_files, is_mock_data). Returns (None, True) if no cache found.
-    """
-    print("Checking for cached ZwiftPower data...", flush=True)
-
+def generate_website_from_cache(output_dir: Path) -> bool:
+    """Generate the website from cached ZwiftPower data, if there is any."""
     cached_results = load_all_cached_results()
     if not cached_results:
-        print(
-            "No cached data found. Run 'uv run python scripts/fetch_zwiftpower.py' first.",
-            flush=True,
-        )
-        return None, True
+        print("No cached data. Run 'uv run python scripts/fetch_zwiftpower.py' first.")
+        return False
 
-    print(f"Found cached data for {len(cached_results)} stages", flush=True)
-
-    # Get tour config
     tour_config = get_tour_config()
-
-    # Build group results dicts for GC calculation
-    group_a_results: dict[str, list[StageResult]] = {}
-    group_b_results: dict[str, list[StageResult]] = {}
-
-    for stage, (group_a, group_b) in cached_results.items():
-        if group_a:
-            group_a_results[stage] = group_a
-            print(f"  Stage {stage}: {len(group_a)} Group A riders", flush=True)
-        if group_b:
-            group_b_results[stage] = group_b
-            print(f"  Stage {stage}: {len(group_b)} Group B riders", flush=True)
-
-    # Determine current stage from tour config dates (not from cached results)
-    active_stage = tour_config.current_stage
-    if active_stage:
-        current_stage = active_stage.number
-        is_stage_in_progress = True
-    else:
-        # No active stage - use last completed
-        if tour_config.completed_stages:
-            current_stage = tour_config.completed_stages[-1].number
-        else:
-            current_stage = STAGE_ORDER[0]
-        is_stage_in_progress = False
-
-    last_updated = datetime.now().strftime("%Y-%m-%d %H:%M UTC")
-
     registry = (
         load_riders_from_csv(RIDERS_CSV) if RIDERS_CSV.exists() else RiderRegistry()
     )
     registry.handicaps = load_handicaps_from_json(HANDICAPS_JSON)
-    full_stage_results: dict[str, GroupedResults] = {
-        stage: (group_a, group_b, [])
-        for stage, (group_a, group_b) in cached_results.items()
-    }
-    closed_stages = [s.number for s in tour_config.completed_stages]
-    latest_stage = get_latest_stage(closed_stages, group_a_results, group_b_results)
-
-    tour_standings = build_tour_standings(
-        *results_for_gc(full_stage_results, registry, latest_stage),
-        closed_stages,
-        current_stage,
-        last_updated,
-        is_stage_in_progress,
-    )
-
-    print(
-        f"GC standings: {len(tour_standings.group_a.standings)} Group A, "
-        f"{len(tour_standings.group_b.standings)} Group B",
-        flush=True,
-    )
-
-    # Generate website (not mock data - using real cached results)
-    generator = WebsiteGenerator(
-        output_dir=output_dir,
-        tour_name=tour_config.name,
-        available_years=[tour_config.year],
-        is_mock_data=False,
-    )
-
-    generated_files = generator.generate_all(
-        full_stage_results,
-        tour_standings,
-        tour_config,
+    generator = WebsiteGenerator(output_dir, tour_name=tour_config.name)
+    _, files = build_site(
+        generator,
+        {stage: (a, b, []) for stage, (a, b) in cached_results.items()},
         registry,
-    )
-
-    print(f"Generated {len(generated_files)} files from cached data", flush=True)
-    return generated_files, False
-
-
-def generate_sample_website(output_dir: Path, num_stages: int = 3) -> list[Path]:
-    """Generate website with sample data."""
-    print(f"Generating sample website with {num_stages} stages...", flush=True)
-
-    # Load real riders from CSV if available
-    if RIDERS_CSV.exists():
-        print(f"Loading riders from {RIDERS_CSV}", flush=True)
-        rider_registry = load_riders_from_csv(RIDERS_CSV)
-    else:
-        # Use built-in sample riders
-        print("Using sample test riders (CSV not found)", flush=True)
-        sample_riders = [
-            Rider(
-                name="Tom Kennett",
-                zwiftpower_id="997635",
-                handicap_group="A1",
-                zp_racing_score=750,
-            ),
-            Rider(
-                name="Chris Jenkins",
-                zwiftpower_id="2456208",
-                handicap_group="A2",
-                zp_racing_score=742,
-            ),
-            Rider(
-                name="Eamon Mason",
-                zwiftpower_id="1231961",
-                handicap_group="A3",
-                zp_racing_score=542,
-            ),
-            Rider(
-                name="Adam Currie",
-                zwiftpower_id="4037257",
-                handicap_group="B1",
-                zp_racing_score=234,
-            ),
-            Rider(
-                name="Gareth Edwards",
-                zwiftpower_id="1746490",
-                handicap_group="B2",
-                zp_racing_score=263,
-            ),
-            Rider(
-                name="Tom Bagley",
-                zwiftpower_id="783382",
-                handicap_group="B3",
-                zp_racing_score=226,
-            ),
-            Rider(
-                name="James Turner",
-                zwiftpower_id="1098357",
-                handicap_group="B4",
-                zp_racing_score=216,
-            ),
-        ]
-        rider_registry = RiderRegistry(riders=sample_riders)
-
-    rider_registry.handicaps = load_handicaps_from_json(HANDICAPS_JSON)
-
-    print(f"Loaded {len(rider_registry.riders)} riders", flush=True)
-
-    # Get tour config
-    tour_config = get_tour_config()
-
-    # Generate sample results for specified stages
-    group_a_results: dict[str, list[StageResult]] = {}
-    group_b_results: dict[str, list[StageResult]] = {}
-    stage_results_dict: dict[
-        str, tuple[list[StageResult], list[StageResult], list[StageResult]]
-    ] = {}
-
-    # Use first num_stages from STAGE_ORDER
-    stages_to_generate = STAGE_ORDER[:num_stages]
-
-    for stage in stages_to_generate:
-        print(f"Generating Stage {stage} results...", flush=True)
-        race_results = create_sample_race_results(rider_registry, stage)
-        print(f"  Created {len(race_results)} race results", flush=True)
-
-        group_a, group_b, uncategorized = process_stage_results(
-            race_results,
-            rider_registry,
-            stage,
-            is_provisional=(
-                stage == stages_to_generate[-1]
-            ),  # Last stage is provisional
-            penalty_config=DEFAULT_PENALTY_CONFIG,
-            stage=tour_config.get_stage(stage),
-        )
-
-        group_a_results[stage] = group_a
-        group_b_results[stage] = group_b
-        stage_results_dict[stage] = (group_a, group_b, uncategorized)
-
-        print(
-            f"  Group A: {len(group_a)} riders, Group B: {len(group_b)} riders",
-            flush=True,
-        )
-
-    # Build tour standings
-    last_updated = datetime.now().strftime("%Y-%m-%d %H:%M UTC")
-    current_stage = stages_to_generate[-1] if stages_to_generate else "1"
-    tour_standings = build_tour_standings(
-        group_a_results,
-        group_b_results,
-        closed_stages=stages_to_generate,
-        current_stage=current_stage,
-        last_updated=last_updated,
-        is_stage_in_progress=False,  # Mock data shows final results
-    )
-
-    print(
-        f"GC standings: {len(tour_standings.group_a.standings)} Group A, "
-        f"{len(tour_standings.group_b.standings)} Group B"
-    )
-
-    # Generate website (is_mock_data=True since this is sample data)
-    generator = WebsiteGenerator(
-        output_dir=output_dir,
-        tour_name=tour_config.name,
-        available_years=[tour_config.year],
-        is_mock_data=True,
-    )
-
-    generated_files = generator.generate_all(
-        stage_results_dict,
-        tour_standings,
         tour_config,
-        rider_registry,
+        previous=None,
+        now=datetime.now(UTC),
     )
+    print(f"Generated {len(files)} files from cached data")
+    return True
 
-    print(f"Generated {len(generated_files)} files")
-    return generated_files
+
+def generate_demo(
+    season: DemoSeason, output_dir: Path, previous: SiteState | None
+) -> SiteState:
+    """Generate the website from the made-up season."""
+    now = datetime.now(UTC)
+    with TemporaryDirectory() as temp_dir:
+        generator = WebsiteGenerator(
+            temp_dir, tour_name=season.tour.name, is_mock_data=True, poll_seconds=3
+        )
+        state, _ = build_site(
+            generator,
+            season.results(),
+            season.registry,
+            season.tour,
+            previous,
+            now,
+            checked_at=now,
+        )
+        # Copy live.json last, as the real website does
+        shutil.copytree(
+            temp_dir,
+            output_dir,
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns(LIVE_FILE),
+        )
+        shutil.copy(Path(temp_dir) / LIVE_FILE, output_dir)
+    return state
+
+
+def run_demo(output_dir: Path, seconds: float, stop: threading.Event) -> None:
+    """Add another made-up result every few seconds, until told to stop."""
+    season = DemoSeason(load_handicaps_from_json(HANDICAPS_JSON))
+    state = generate_demo(season, output_dir, None)
+    # A few to start with, so that there is something under "What's changed"
+    for _ in range(3):
+        season.another_finish()
+        state = generate_demo(season, output_dir, state)
+
+    def keep_adding(state: SiteState) -> None:
+        while not stop.wait(seconds):
+            season.another_finish()
+            state = generate_demo(season, output_dir, state)
+
+    if seconds:
+        threading.Thread(target=keep_adding, args=(state,), daemon=True).start()
 
 
 def serve_website(directory: Path, port: int = 8000) -> None:
     """Serve the website locally."""
-    import os
-
-    os.chdir(directory)
-
-    handler = http.server.SimpleHTTPRequestHandler
-
-    with socketserver.TCPServer(("", port), handler) as httpd:
+    handler = partial(SimpleHTTPRequestHandler, directory=str(directory))
+    with ThreadingHTTPServer(("", port), handler) as httpd:
         url = f"http://localhost:{port}"
-        print(f"\n{'=' * 50}")
-        print(f"Serving website at: {url}")
-        print("Press Ctrl+C to stop")
-        print(f"{'=' * 50}\n")
-
-        # Open in browser
+        print(f"Serving the website at {url}. Press Ctrl+C to stop")
         webbrowser.open(url)
-
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:
-            print("\nShutting down...")
+            print("Stopped")
 
 
 def main() -> None:
     """Main entry point."""
-    import argparse
-
-    parser = argparse.ArgumentParser(description="Run KWCC TdZ website locally")
+    parser = argparse.ArgumentParser(description="Run the KWCC TdZ website locally")
+    parser.add_argument("--port", type=int, default=8000, help="Port to serve on")
+    parser.add_argument("--output-dir", type=Path, help="Where to write the website")
     parser.add_argument(
-        "--stages",
-        type=int,
-        default=3,
-        help="Number of stages to generate for mock data (1-7, default: 3)",
+        "--no-serve", action="store_true", help="Generate only, with no web server"
     )
     parser.add_argument(
-        "--port",
-        type=int,
-        default=8000,
-        help="Port to serve on (default: 8000)",
-    )
-    parser.add_argument(
-        "--output-dir",
-        type=str,
-        default=None,
-        help="Output directory (default: temp directory)",
-    )
-    parser.add_argument(
-        "--no-serve",
+        "--demo",
         action="store_true",
-        help="Generate only, don't start web server",
+        help="Show a made-up race week, even if there is cached ZwiftPower data",
     )
     parser.add_argument(
-        "--mock",
-        action="store_true",
-        help="Force use of mock data instead of cached ZwiftPower data",
+        "--every",
+        type=float,
+        default=15,
+        help="Seconds between new results in the demo (0 for none, default: 15)",
     )
-
     args = parser.parse_args()
 
-    if args.output_dir:
-        output_dir = Path(args.output_dir)
+    stop = threading.Event()
+    with TemporaryDirectory() as temp_dir:
+        output_dir = args.output_dir or Path(temp_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
 
-        # Try cached data first, unless --mock specified
-        if not args.mock:
-            generated, _ = generate_website_from_cache(output_dir)
-            if generated is None:
-                print("\nFalling back to mock data...\n", flush=True)
-                generate_sample_website(output_dir, args.stages)
-        else:
-            generate_sample_website(output_dir, args.stages)
+        if args.demo or not generate_website_from_cache(output_dir):
+            print("Showing a made-up race week")
+            run_demo(output_dir, 0 if args.no_serve else args.every, stop)
 
         if not args.no_serve:
             serve_website(output_dir, args.port)
-    else:
-        # Use temporary directory
-        with TemporaryDirectory() as temp_dir:
-            output_dir = Path(temp_dir)
-
-            # Try cached data first, unless --mock specified
-            if not args.mock:
-                generated, _ = generate_website_from_cache(output_dir)
-                if generated is None:
-                    print("\nFalling back to mock data...\n", flush=True)
-                    generate_sample_website(output_dir, args.stages)
-            else:
-                generate_sample_website(output_dir, args.stages)
-
-            if args.no_serve:
-                print(f"\nGenerated files in: {output_dir}")
-                input("Press Enter to clean up...")
-            else:
-                serve_website(output_dir, args.port)
+        stop.set()
 
 
 if __name__ == "__main__":

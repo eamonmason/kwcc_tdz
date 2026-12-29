@@ -5,6 +5,7 @@ import re
 from typing import ClassVar
 
 import pytest
+from bs4 import BeautifulSoup
 
 from src.json_types import JsonObject
 from src.models.tour import TourConfig
@@ -147,9 +148,10 @@ def test_home_page_shows_position_changes(season: Season) -> None:
     season.zp.add("10", RIDE, TUESDAY, ("X", "B", 3000), ("Y", "B", 3100))
     season.zp.add("11", RIDE, utc(2027, 1, 6, 19), ("X", "C", 1900), ("Y", "C", 1700))
     season.run(*STAGE_1_CLOSED)
-    home = " ".join(season.page("index.html").split())
+    table = BeautifulSoup(season.page("index.html"), "lxml").find(id="group-a")
+    home = " ".join(table.decode(formatter="html").split()) if table else ""
     first, second = home.index("1:20:00"), home.index("1:21:40")
-    up, down = home.index("&#8593;1"), home.index("&#8595;1")
+    up, down = home.index("&uarr;1"), home.index("&darr;1")
     assert up < first < down < second
 
 
@@ -498,7 +500,7 @@ def test_statistics_count_one_event_in_two_stages(season: Season) -> None:
         "total-events": "2",
         "stages-completed": "2",
     }
-    data = re.search(r"const eventData = (.*);", page)
+    data = re.search(r'id="event-data">(.*)</script>', page)
     assert data
     events = json.loads(data[1])
     found = {(e["stage"], e["day"], e["time_slot"], e["count"]) for e in events}

@@ -13,6 +13,7 @@ import pytest
 from bs4 import BeautifulSoup
 from moto import mock_aws
 
+from src.fetcher import client as client_module
 from src.fetcher.client import ZwiftPowerClient
 from src.json_types import JsonObject
 
@@ -35,9 +36,21 @@ def utc(*args: int) -> datetime:
     return datetime(year, month, day, *time, tzinfo=UTC)
 
 
+@pytest.fixture(autouse=True)
+def _signed_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep one test's ZwiftPower sign-in from being used in another."""
+    monkeypatch.setattr(client_module, "_saved_sessions", {})
+
+
 def table_rows(html: str, section_id: str) -> list[list[str]]:
-    """Get the text of each cell in a section's table, with medals as numbers."""
+    """
+    Get the text of each cell in a section's table, with medals as numbers.
+
+    The "Provisional" labels are left out, so that names can be compared.
+    """
     section = BeautifulSoup(html, "lxml").find(id=section_id)
+    for label in section.select(".provisional-time") if section else []:
+        label.decompose()
     rows = []
     for row in section.select("tbody tr") if section else []:
         cells = [" ".join(c.get_text(" ", strip=True).split()) for c in row("td")]
@@ -199,6 +212,7 @@ def season(monkeypatch: pytest.MonkeyPatch) -> Iterator[Season]:
         monkeypatch.setenv(name, value)
     monkeypatch.setattr("src.models.tour.datetime", Clock)
     monkeypatch.setattr("src.persistence.results_cache.datetime", Clock)
+    monkeypatch.setattr("src.persistence.locking.datetime", Clock)
 
     zwiftpower = FakeZwiftPower()
 
@@ -221,13 +235,21 @@ def season(monkeypatch: pytest.MonkeyPatch) -> Iterator[Season]:
             )
         fetcher = importlib.import_module("src.lambda_handlers.data_fetcher")
         processor = importlib.import_module("src.lambda_handlers.processor")
+        for module in (fetcher, processor):
+            monkeypatch.setattr(module, "datetime", Clock)
         monkeypatch.setattr(fetcher, "s3_client", s3)
         monkeypatch.setattr(processor, "s3_client", s3)
         monkeypatch.setattr(fetcher, "get_zwiftpower_credentials", lambda: ("", ""))
         monkeypatch.setattr(
             fetcher,
             "invoke_processor_lambda",
-            lambda: processor.handler({"source": "data_fetcher"}, None),
+            lambda checked_at: processor.handler(
+                {
+                    "source": "data_fetcher",
+                    "checked_at": checked_at.isoformat() if checked_at else None,
+                },
+                None,
+            ),
         )
 
         yield Season(s3, zwiftpower, fetcher, processor)
