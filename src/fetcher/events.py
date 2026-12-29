@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime
 
 from src.fetcher.client import ZwiftPowerClient
 from src.fetcher.exceptions import ZwiftPowerEventNotFoundError
+from src.json_types import JsonObject
 
 logger = logging.getLogger(__name__)
 
@@ -14,7 +15,7 @@ def search_events_api(
     client: ZwiftPowerClient,
     search_term: str = "Tour de Zwift",
     days: int = 7,
-) -> list[dict]:
+) -> list[JsonObject]:
     """
     Search for events using ZwiftPower API.
 
@@ -78,7 +79,7 @@ def search_events_html(
     search_term: str = "Tour de Zwift",
     start_date: date | None = None,
     end_date: date | None = None,
-) -> list[dict]:
+) -> list[JsonObject]:
     """
     Search for events on ZwiftPower via HTML scraping.
 
@@ -98,15 +99,15 @@ def search_events_html(
 
     # Try multiple table selectors
     table_selectors = [
-        {"id": "events_list"},
-        {"id": "table_event_list"},
-        {"class_": "table-striped"},
-        {"class_": "events-table"},
+        "table#events_list",
+        "table#table_event_list",
+        "table.table-striped",
+        "table.events-table",
     ]
 
     event_table = None
     for selector in table_selectors:
-        event_table = soup.find("table", selector)
+        event_table = soup.select_one(selector)
         if event_table:
             logger.debug(f"Found table with selector: {selector}")
             break
@@ -136,7 +137,7 @@ def search_events_html(
             if not link:
                 continue
 
-            event_id = re.search(r"zid=(\d+)", link["href"])
+            event_id = re.search(r"zid=(\d+)", str(link["href"]))
             if not event_id:
                 continue
 
@@ -178,7 +179,7 @@ def search_events(
     search_term: str = "Tour de Zwift",
     start_date: date | None = None,
     end_date: date | None = None,
-) -> list[dict]:
+) -> list[JsonObject]:
     """
     Search for events on ZwiftPower.
 
@@ -206,7 +207,7 @@ def search_events(
 def search_recent_events_html(
     client: ZwiftPowerClient,
     search_term: str = "Tour de Zwift",
-) -> list[dict]:
+) -> list[JsonObject]:
     """
     Search ZwiftPower's recent events page.
 
@@ -240,7 +241,7 @@ def search_recent_events_html(
                 if search_term.lower() not in event_name.lower():
                     continue
 
-                href = link.get("href", "")
+                href = str(link.get("href") or "")
                 event_id_match = re.search(r"zid=(\d+)", href)
                 if not event_id_match:
                     continue
@@ -268,20 +269,20 @@ def search_recent_events_html(
 
 def find_tdz_race_events(
     client: ZwiftPowerClient,
-    stage_number: int,
+    stage_number: str,
     route_name: str,
-    start_date: date,
-    end_date: date,
+    start: datetime,
+    end: datetime,
 ) -> list[str]:
     """
     Find Tour de Zwift race event IDs for a specific stage.
 
     Args:
         client: ZwiftPower client
-        stage_number: Stage number (1-6)
+        stage_number: Stage number (e.g., '1a', '2')
         route_name: Expected route name
-        start_date: Stage start date
-        end_date: Stage end date
+        start: When the stage opens
+        end: When the stage closes. An event starting then is too late
 
     Returns:
         List of event IDs
@@ -290,7 +291,7 @@ def find_tdz_race_events(
         ZwiftPowerEventNotFoundError: If no events found
     """
     events_with_ts = find_tdz_race_events_with_timestamps(
-        client, stage_number, route_name, start_date, end_date
+        client, stage_number, route_name, start, end
     )
     return [eid for eid, _ in events_with_ts]
 
@@ -299,9 +300,9 @@ def find_tdz_race_events_with_timestamps(
     client: ZwiftPowerClient,
     stage_number: str,
     route_name: str,
-    start_date: date,
-    end_date: date,
-    preloaded_events: list[dict] | None = None,
+    start: datetime,
+    end: datetime,
+    preloaded_events: list[JsonObject] | None = None,
     event_search_patterns: list[str] | None = None,
 ) -> list[tuple[str, datetime | None]]:
     """
@@ -315,8 +316,8 @@ def find_tdz_race_events_with_timestamps(
         client: ZwiftPower client
         stage_number: Stage number (e.g., '1', '3.1', '3.2')
         route_name: Expected route name
-        start_date: Stage start date
-        end_date: Stage end date
+        start: When the stage opens
+        end: When the stage closes. An event starting then is too late
         preloaded_events: Optional list of pre-loaded events to use instead of
             fetching from API. This enables the ELT pattern where events are
             accumulated in S3 and passed in rather than always re-fetched.
@@ -330,7 +331,7 @@ def find_tdz_race_events_with_timestamps(
     """
     logger.info(
         f"Searching for TdZ Stage {stage_number} ({route_name}) "
-        f"events between {start_date} and {end_date}"
+        f"events between {start} and {end}"
     )
 
     # Use pre-loaded events if provided (ELT pattern)
@@ -339,7 +340,7 @@ def find_tdz_race_events_with_timestamps(
         events = preloaded_events
     else:
         # Calculate days to look back
-        days_since_start = (date.today() - start_date).days + 1
+        days_since_start = (datetime.now(UTC) - start).days + 1
         days_to_search = min(max(days_since_start, 7), 14)
 
         # Search using the API (uses cached events list)
@@ -354,7 +355,9 @@ def find_tdz_race_events_with_timestamps(
         if not events:
             # Fall back to HTML search
             logger.info("API search found no events, trying HTML search")
-            events = search_events_html(client, "Tour de Zwift", start_date, end_date)
+            events = search_events_html(
+                client, "Tour de Zwift", start.date(), end.date()
+            )
 
     # Filter for events matching this stage
     events_with_timestamps: list[tuple[str, datetime | None]] = []
@@ -373,12 +376,12 @@ def find_tdz_race_events_with_timestamps(
         f"for Stage {stage_number} using patterns: {patterns}"
     )
 
-    start_ts = datetime.combine(start_date, datetime.min.time()).timestamp()
-    end_ts = datetime.combine(end_date, datetime.max.time()).timestamp()
+    # Events outside the stage window are never candidates. Stage names repeat
+    # every year, so without this last year's "Stage 1" would be picked up.
+    events = _filter_to_window(events, start, end)
 
     for event in events:
         event_name = event.get("name", "").lower()
-        event_ts = event.get("timestamp", 0)
         score = 0
 
         # Must match at least one pattern
@@ -399,12 +402,9 @@ def find_tdz_race_events_with_timestamps(
         if "run" in event_name:
             score -= 10
 
-        # Check timestamp if available
-        if event_ts:
-            if start_ts <= event_ts <= end_ts:
-                score += 3  # In date range
-            elif event_ts < start_ts or event_ts > end_ts:
-                score -= 5  # Outside date range
+        # Prefer events known to be in the window over those with no timestamp
+        if event.get("timestamp", 0):
+            score += 3
 
         if score > 0:
             scored_events.append((event, score))
@@ -488,10 +488,25 @@ def find_tdz_race_events_with_timestamps(
     return events_with_timestamps
 
 
+def _filter_to_window(
+    events: list[JsonObject], start: datetime, end: datetime
+) -> list[JsonObject]:
+    """Drop events whose known start time is outside the stage.
+
+    Events without a timestamp are kept, because their date is unknown.
+    """
+    return [
+        e
+        for e in events
+        if not e.get("timestamp")
+        or start.timestamp() <= e["timestamp"] < end.timestamp()
+    ]
+
+
 def get_event_details(
     client: ZwiftPowerClient,
     event_id: str,
-) -> dict:
+) -> JsonObject:
     """
     Get detailed information about an event.
 

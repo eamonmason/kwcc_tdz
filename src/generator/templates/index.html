@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}KWCC Tour de Zwift 2026 - Home{% endblock %}
+{% block title %}KWCC {{ tour_name }} - Home{% endblock %}
 
 {% block extra_head %}
 <style>
@@ -40,12 +40,16 @@
 
 {% block content %}
 <div class="hero">
-    <h2>Tour de Zwift 2026</h2>
-    <p class="tour-dates">January 5 - February 22, 2026</p>
+    <h2>{{ tour_name }}</h2>
+    <p class="tour-dates">{{ tour_dates }}</p>
     {% if is_stage_in_progress %}
     <div class="status-banner provisional">
         <span class="status-icon">&#9888;</span>
         Provisional Results - {% if active_stages|length > 1 %}Stages {% for s in active_stages %}{{ s.number }}{% if not loop.last %} &amp; {% endif %}{% endfor %}{% else %}Stage {{ current_stage }}{% endif %} in progress
+    </div>
+    {% elif not tour_started %}
+    <div class="status-banner">
+        Starts {{ next_stage.start_date.strftime('%-d %B %Y') }}
     </div>
     {% elif is_provisional %}
     <div class="status-banner">
@@ -55,7 +59,7 @@
     {% else %}
     <div class="status-banner final">
         <span class="status-icon">&#10003;</span>
-        Final Results
+        Final results (unofficial)
     </div>
     {% endif %}
 </div>
@@ -116,7 +120,7 @@
                                  alt="{{ standing.rider_name }}"
                                  class="rider-avatar"
                                  onerror="this.classList.add('loading-error')">
-                            <span>{{ standing.rider_name }}</span>
+                            <span>{{ standing.rider_name }}{% if standing.guest %} (guest){% endif %}</span>
                         </div>
                     </td>
                     <td class="handicap">{{ standing.handicap_group }}</td>
@@ -130,7 +134,7 @@
         <p class="view-all"><a href="gc.html#group-a">View all {{ group_a.standings|length }} riders &rarr;</a></p>
         {% endif %}
         {% else %}
-        <p class="no-results">No riders have completed all stages yet</p>
+        <p class="no-results">No results yet</p>
         {% endif %}
     </section>
 
@@ -168,7 +172,7 @@
                                  alt="{{ standing.rider_name }}"
                                  class="rider-avatar"
                                  onerror="this.classList.add('loading-error')">
-                            <span>{{ standing.rider_name }}</span>
+                            <span>{{ standing.rider_name }}{% if standing.guest %} (guest){% endif %}</span>
                         </div>
                     </td>
                     <td class="handicap">{{ standing.handicap_group }}</td>
@@ -182,7 +186,7 @@
         <p class="view-all"><a href="gc.html#group-b">View all {{ group_b.standings|length }} riders &rarr;</a></p>
         {% endif %}
         {% else %}
-        <p class="no-results">No riders have completed all stages yet</p>
+        <p class="no-results">No results yet</p>
         {% endif %}
     </section>
 
@@ -220,7 +224,7 @@
                                  alt="{{ standing.rider_name }}"
                                  class="rider-avatar"
                                  onerror="this.classList.add('loading-error')">
-                            <span>{{ standing.rider_name }}</span>
+                            <span>{{ standing.rider_name }}{% if standing.guest %} (guest){% endif %}</span>
                         </div>
                     </td>
                     <td class="handicap">{{ standing.handicap_group }}</td>
@@ -234,7 +238,7 @@
         <p class="view-all"><a href="gc.html#women-gc">View all {{ women_gc.standings|length }} riders &rarr;</a></p>
         {% endif %}
         {% else %}
-        <p class="no-results">No women riders have completed all stages yet</p>
+        <p class="no-results">No results yet</p>
         {% endif %}
     </section>
 </div>
@@ -242,26 +246,19 @@
 <section class="handicap-info">
     <h3>Handicap System</h3>
     <div class="handicap-tables">
+        {% for race_group in ("A", "B") %}
         <div class="handicap-group">
-            <h4>Group A</h4>
+            <h4>Group {{ race_group }}</h4>
             <table>
-                <tr><td>A1 (Fastest)</td><td>+10 minutes</td></tr>
-                <tr><td>A2</td><td>+5 minutes</td></tr>
-                <tr><td>A3 (Scratch)</td><td>+0 minutes</td></tr>
+                {% for group, minutes in handicaps.items() if group[0] == race_group %}
+                <tr><td>{{ group }}{{ " (Fastest)" if loop.first else " (Scratch)" if not minutes }}</td><td>+{{ "%g"|format(minutes) }} minute{{ "" if minutes == 1 else "s" }}</td></tr>
+                {% endfor %}
             </table>
         </div>
-        <div class="handicap-group">
-            <h4>Group B</h4>
-            <table>
-                <tr><td>B1 (Fastest)</td><td>+15 minutes</td></tr>
-                <tr><td>B2</td><td>+10 minutes</td></tr>
-                <tr><td>B3</td><td>+4 minutes</td></tr>
-                <tr><td>B4 (Scratch)</td><td>+0 minutes</td></tr>
-            </table>
-        </div>
+        {% endfor %}
     </div>
     <p class="handicap-note">
-        <strong>GC Rule:</strong> Riders must complete ALL stages to appear in the GC standings.
+        <strong>GC Rule:</strong> Your handicap is added once to your total time. If you miss a stage, you take the slowest stage time in your group. While a stage is open, only riders who have ridden it are ranked.
     </p>
 </section>
 {% endblock %}

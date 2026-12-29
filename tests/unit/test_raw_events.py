@@ -13,7 +13,7 @@ from src.persistence.raw_events import RawEventStore
 class TestRawEventStoreLoadEvents:
     """Tests for loading persisted events."""
 
-    def test_load_events_returns_empty_dict_when_no_file(self):
+    def test_load_events_returns_empty_dict_when_no_file(self) -> None:
         """Test that load_events returns empty dict when file doesn't exist."""
         mock_s3 = MagicMock()
         mock_s3.get_object.side_effect = ClientError(
@@ -29,7 +29,7 @@ class TestRawEventStoreLoadEvents:
             Bucket="test-bucket", Key="raw/events/tdz_events.json"
         )
 
-    def test_load_events_returns_persisted_data(self):
+    def test_load_events_returns_persisted_data(self) -> None:
         """Test that load_events returns data from S3."""
         mock_s3 = MagicMock()
         persisted_data = {
@@ -50,7 +50,7 @@ class TestRawEventStoreLoadEvents:
         assert result == persisted_data
         assert result["5294594"]["name"] == "Tour de Zwift 2026 - Stage 2"
 
-    def test_load_events_raises_on_other_errors(self):
+    def test_load_events_raises_on_other_errors(self) -> None:
         """Test that load_events raises on non-NoSuchKey errors."""
         mock_s3 = MagicMock()
         mock_s3.get_object.side_effect = ClientError(
@@ -67,7 +67,7 @@ class TestRawEventStoreLoadEvents:
 class TestRawEventStoreMergeEvents:
     """Tests for merging new events with existing."""
 
-    def test_merge_events_adds_new_events(self):
+    def test_merge_events_adds_new_events(self) -> None:
         """Test that new events are added to existing."""
         store = RawEventStore("test-bucket")
 
@@ -96,7 +96,7 @@ class TestRawEventStoreMergeEvents:
         assert result["5678"]["name"] == "New Event"
         assert "discovery_timestamp" in result["5678"]
 
-    def test_merge_events_preserves_existing(self):
+    def test_merge_events_preserves_existing(self) -> None:
         """Test that existing events are not overwritten."""
         store = RawEventStore("test-bucket")
 
@@ -125,7 +125,7 @@ class TestRawEventStoreMergeEvents:
         assert result["1234"]["timestamp"] == 1736700000
         assert result["1234"]["discovery_timestamp"] == "2026-01-12T10:00:00Z"
 
-    def test_merge_events_handles_various_id_fields(self):
+    def test_merge_events_handles_various_id_fields(self) -> None:
         """Test that merge handles various event ID field names."""
         store = RawEventStore("test-bucket")
 
@@ -142,7 +142,7 @@ class TestRawEventStoreMergeEvents:
         assert "2222" in result
         assert "3333" in result
 
-    def test_merge_events_handles_various_name_fields(self):
+    def test_merge_events_handles_various_name_fields(self) -> None:
         """Test that merge handles various event name field names."""
         store = RawEventStore("test-bucket")
 
@@ -158,7 +158,7 @@ class TestRawEventStoreMergeEvents:
         assert result["2222"]["name"] == "Name via t"
         assert result["3333"]["name"] == "Name via title"
 
-    def test_merge_events_skips_events_without_id(self):
+    def test_merge_events_skips_events_without_id(self) -> None:
         """Test that events without ID are skipped."""
         store = RawEventStore("test-bucket")
 
@@ -172,7 +172,7 @@ class TestRawEventStoreMergeEvents:
         assert len(result) == 1
         assert "1234" in result
 
-    def test_merge_events_stores_raw_data(self):
+    def test_merge_events_stores_raw_data(self) -> None:
         """Test that raw event data is preserved."""
         store = RawEventStore("test-bucket")
 
@@ -194,7 +194,7 @@ class TestRawEventStoreMergeEvents:
 class TestRawEventStoreSaveEvents:
     """Tests for saving events to S3."""
 
-    def test_save_events_writes_to_s3(self):
+    def test_save_events_writes_to_s3(self) -> None:
         """Test that save_events writes to S3."""
         mock_s3 = MagicMock()
 
@@ -224,7 +224,7 @@ class TestRawEventStoreSaveEvents:
 class TestRawEventStoreGetStageEvents:
     """Tests for filtering events by stage."""
 
-    def test_get_stage_events_filters_by_stage_number(self):
+    def test_get_stage_events_filters_by_stage_number(self) -> None:
         """Test that events are filtered by stage number."""
         store = RawEventStore("test-bucket")
 
@@ -258,7 +258,7 @@ class TestRawEventStoreGetStageEvents:
         assert "3333" in event_ids
         assert "1111" not in event_ids
 
-    def test_get_stage_events_excludes_run_events(self):
+    def test_get_stage_events_excludes_run_events(self) -> None:
         """Test that run events are excluded."""
         store = RawEventStore("test-bucket")
 
@@ -286,7 +286,7 @@ class TestRawEventStoreGetStageEvents:
         assert "1111" not in event_ids
         assert "2222" in event_ids
 
-    def test_get_stage_events_scores_by_date_range(self):
+    def test_get_stage_events_scores_by_date_range(self) -> None:
         """Test that events in date range are scored higher."""
         store = RawEventStore("test-bucket")
 
@@ -322,7 +322,7 @@ class TestRawEventStoreGetStageEvents:
         # Inside range should be first (higher score)
         assert event_ids[0] == "inside"
 
-    def test_get_stage_events_returns_timestamps(self):
+    def test_get_stage_events_returns_timestamps(self) -> None:
         """Test that timestamps are converted to datetime."""
         store = RawEventStore("test-bucket")
 
@@ -349,7 +349,7 @@ class TestRawEventStoreGetStageEvents:
         assert event_dt.month == 1
         assert event_dt.day == 15
 
-    def test_get_stage_events_handles_missing_timestamp(self):
+    def test_get_stage_events_handles_missing_timestamp(self) -> None:
         """Test that events without timestamps are handled."""
         store = RawEventStore("test-bucket")
 
@@ -376,7 +376,7 @@ class TestRawEventStoreGetStageEvents:
 class TestRawEventStoreGetEventNames:
     """Tests for extracting event names."""
 
-    def test_get_event_names(self):
+    def test_get_event_names(self) -> None:
         """Test extracting event names from persisted events."""
         store = RawEventStore("test-bucket")
 
@@ -396,7 +396,7 @@ class TestRawEventStoreGetEventNames:
 class TestRawEventStoreIntegration:
     """Integration tests for the full ELT workflow."""
 
-    def test_full_elt_workflow(self):
+    def test_full_elt_workflow(self) -> None:
         """Test the complete Extract-Load-Transform workflow."""
         mock_s3 = MagicMock()
 
@@ -467,7 +467,7 @@ class TestRawEventStoreIntegration:
         # New event added
         assert "5294596" in merged2
 
-    def test_stage_filtering_preserves_aged_events(self):
+    def test_stage_filtering_preserves_aged_events(self) -> None:
         """Test that old events not in API are still found via persisted store."""
         store = RawEventStore("test-bucket")
 

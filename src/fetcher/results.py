@@ -5,9 +5,15 @@ import re
 from datetime import datetime
 
 from src.fetcher.client import ZwiftPowerClient
-from src.fetcher.events import get_event_details
+from src.fetcher.feed import (
+    get_category,
+    get_finish_time,
+    get_rider_id,
+    parse_feed_number,
+)
 from src.models.result import RaceResult, parse_time
 from src.models.rider import RiderRegistry
+from src.models.tour import Course
 
 logger = logging.getLogger(__name__)
 
@@ -15,7 +21,7 @@ logger = logging.getLogger(__name__)
 def fetch_event_results(
     client: ZwiftPowerClient,
     event_id: str,
-    stage_number: int,
+    stage_number: str,
     rider_registry: RiderRegistry | None = None,
     event_timestamp: datetime | None = None,
     event_name: str | None = None,
@@ -69,7 +75,7 @@ def fetch_event_results(
 def _fetch_results_json(
     client: ZwiftPowerClient,
     event_id: str,
-    stage_number: int,
+    stage_number: str,
     event_timestamp: datetime | None = None,
     event_name: str | None = None,
 ) -> list[RaceResult]:
@@ -93,64 +99,38 @@ def _fetch_results_json(
             return []
 
         results = []
-        for entry in entries:
+        for index, entry in enumerate(entries, 1):
             try:
-                rider_id = str(entry.get("zwid", ""))
-                rider_name = entry.get("name", entry.get("n", ""))
-                position = int(entry.get("pos", entry.get("position", 0)))
-
-                if not rider_id:
+                rider_id = get_rider_id(entry)
+                raw_time = get_finish_time(entry)
+                if not rider_id or raw_time is None:
                     continue
 
-                # Parse time - can be array [seconds, flag] or scalar
-                time_val = entry.get("time", entry.get("t", 0))
-                if isinstance(time_val, list):
-                    raw_time = int(time_val[0]) if time_val else 0
-                elif isinstance(time_val, str) and ":" in time_val:
-                    raw_time = parse_time(time_val)
-                else:
-                    raw_time = int(float(time_val)) if time_val else 0
-
-                if raw_time <= 0:
-                    continue
-
-                # Use provided event timestamp (from event list)
-                # Individual result entries don't have timestamps
-                timestamp = event_timestamp if event_timestamp else datetime.now()
-
-                # Parse heart rate - can be array [value, flag]
-                hr_val = entry.get("avg_hr", entry.get("hr", None))
-                if isinstance(hr_val, list):
-                    hr_val = hr_val[0] if hr_val else None
-
-                # Parse average power - can be array
-                power_val = entry.get("avg_power", entry.get("avg", None))
-                if isinstance(power_val, list):
-                    power_val = power_val[0] if power_val else None
-
-                # Get category from multiple possible field names
-                # ZwiftPower API uses different field names in different contexts
-                category = (
-                    entry.get("category") or entry.get("cat") or entry.get("c") or "C"
+                # Scoring does not use these, so a bad value must not lose the time
+                rider_name = entry.get("name") or entry.get("n") or ""
+                position = int(
+                    parse_feed_number(entry.get("pos", entry.get("position"))) or index
                 )
+                heart_rate = parse_feed_number(entry.get("avg_hr", entry.get("hr")))
+                power = parse_feed_number(entry.get("avg_power", entry.get("avg")))
 
                 result = RaceResult(
                     rider_id=rider_id,
                     rider_name=rider_name,
-                    stage_number=str(stage_number),
+                    stage_number=stage_number,
                     event_id=event_id,
                     event_name=event_name or "",
                     raw_time_seconds=raw_time,
-                    finish_position=position,
-                    timestamp=timestamp,
-                    category=category,
-                    power_avg=power_val,
-                    heart_rate_avg=hr_val,
+                    finish_position=max(position, 1),
+                    timestamp=event_timestamp,
+                    category=get_category(entry),
+                    power_avg=power,
+                    heart_rate_avg=int(heart_rate) if heart_rate else None,
                 )
                 results.append(result)
 
             except Exception as e:
-                logger.debug(f"Error parsing result entry: {e}")
+                logger.warning(f"Could not read a result in event {event_id}: {e}")
                 continue
 
         logger.info(f"Parsed {len(results)} results from JSON API for event {event_id}")
@@ -164,7 +144,7 @@ def _fetch_results_json(
 def _fetch_results_html(
     client: ZwiftPowerClient,
     event_id: str,
-    stage_number: int,
+    stage_number: str,
     event_timestamp: datetime | None = None,
     event_name: str | None = None,
 ) -> list[RaceResult]:
@@ -201,7 +181,7 @@ def _fetch_results_html(
             if not rider_link:
                 continue
 
-            rider_id_match = re.search(r"z=(\d+)", rider_link["href"])
+            rider_id_match = re.search(r"z=(\d+)", str(rider_link["href"]))
             if not rider_id_match:
                 continue
 
@@ -234,13 +214,13 @@ def _fetch_results_html(
             result = RaceResult(
                 rider_id=rider_id,
                 rider_name=rider_name,
-                stage_number=str(stage_number),
+                stage_number=stage_number,
                 event_id=event_id,
                 event_name=event_name or "",
                 raw_time_seconds=raw_time,
                 finish_position=position or len(results) + 1,
-                timestamp=event_timestamp if event_timestamp else datetime.now(),
-                category="C",
+                timestamp=event_timestamp,
+                category="",  # Not shown in the HTML table
             )
             results.append(result)
 
@@ -306,12 +286,12 @@ def _filter_to_kwcc(
 def fetch_stage_results(
     client: ZwiftPowerClient,
     event_ids: list[str],
-    stage_number: int,
+    stage_number: str,
     rider_registry: RiderRegistry,
     event_timestamps: dict[str, datetime] | None = None,
     event_names: dict[str, str] | None = None,
     category_filter: str | None = None,
-    expected_route: str | None = None,
+    course: Course | None = None,
 ) -> list[RaceResult]:
     """
     Fetch results from multiple events for a stage.
@@ -323,13 +303,10 @@ def fetch_stage_results(
         rider_registry: Rider registry for filtering
         event_timestamps: Optional dict mapping event_id to event start datetime
         event_names: Optional dict mapping event_id to event name (for race detection)
-        category_filter: Optional category filter (A, B, C, D, or E) to only include riders
-                        who rode that route option. For group rides, this filters by route
-                        choice. For race events on the correct course, this is skipped
-                        since all riders rode the same course regardless of their race category.
-        expected_route: Optional expected route name for the stage (e.g., "Turf N Surf").
-                       Used to verify race events are on the correct course before
-                       skipping category filter.
+        category_filter: Optional route option (A, B, C, D, or E). Applied to
+                        group rides, where the letter is the route. Not applied
+                        to races, where it is the rider's ability.
+        course: Optional course, used to skip races that cannot count for it.
 
     Returns:
         Combined list of all race results (may include multiple per rider).
@@ -349,9 +326,6 @@ def fetch_stage_results(
 
     all_results: list[RaceResult] = []
 
-    # Cache for event route lookups (to avoid fetching same event twice)
-    event_routes: dict[str, str | None] = {}
-
     for event_id in event_ids:
         try:
             # Get event timestamp for penalty calculation
@@ -362,47 +336,12 @@ def fetch_stage_results(
             if event_names:
                 event_name = event_names.get(event_id)
 
-            # Determine if category filter should be skipped for this event
-            # Race events: categories A-E are rider grades, all riders do same course
-            # Group ride events: categories A-E are route options (different distances)
-            #
-            # For race events, we must verify the course matches the stage's expected
-            # route before skipping category filter
             effective_category_filter = category_filter
-            is_race_event = event_name and "race" in event_name.lower()
-
-            if is_race_event and category_filter and expected_route:
-                # Fetch event details to verify the route matches
-                if event_id not in event_routes:
-                    try:
-                        details = get_event_details(client, event_id)
-                        event_routes[event_id] = details.get("route", "")
-                    except Exception as e:
-                        logger.warning(
-                            f"Could not fetch route for event {event_id}: {e}"
-                        )
-                        event_routes[event_id] = None
-
-                actual_route = event_routes.get(event_id)
-                if actual_route:
-                    # Case-insensitive comparison
-                    route_matches = expected_route.lower() in actual_route.lower()
-                    if route_matches:
-                        logger.info(
-                            f"Skipping category filter for race event {event_id} - "
-                            f"route '{actual_route}' matches expected '{expected_route}'"
-                        )
-                        effective_category_filter = None
-                    else:
-                        logger.info(
-                            f"Keeping category filter for race event {event_id} - "
-                            f"route '{actual_route}' does not match expected '{expected_route}'"
-                        )
-                else:
-                    logger.warning(
-                        f"Could not determine route for race event {event_id} - "
-                        f"keeping category filter (expected: {expected_route})"
-                    )
+            if course and course.is_race_event(event_id, event_name):
+                if not course.accepts_event(event_id, event_name):
+                    logger.debug(f"Skipping race {event_id}: {event_name}")
+                    continue
+                effective_category_filter = None
 
             results = fetch_event_results(
                 client,

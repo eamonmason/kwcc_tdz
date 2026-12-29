@@ -10,14 +10,15 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from src.config import get_tour_config, load_riders_from_csv
+from src.config import get_tour_config, load_handicaps_from_json, load_riders_from_csv
 from src.fetcher import (
     ZwiftPowerClient,
     fetch_event_results,
     find_tdz_race_events_with_timestamps,
 )
-from src.models import DEFAULT_PENALTY_CONFIG, RaceResult
-from src.models.tour import STAGE_ORDER
+from src.json_types import JsonObject
+from src.models import DEFAULT_PENALTY_CONFIG, RaceResult, RiderRegistry, StageResult
+from src.models.tour import TourConfig
 from src.processor import process_stage_results
 
 logging.basicConfig(
@@ -30,7 +31,7 @@ logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
 CACHE_DIR = DATA_DIR / "cache"
-RIDERS_CSV = PROJECT_ROOT / "KW TDZ sign on 2026 - Sheet1.csv"
+RIDERS_CSV = PROJECT_ROOT / "KW TDZ sign on 2027 - Sheet1.csv"
 EVENT_IDS_FILE = DATA_DIR / "event_ids.json"
 CACHE_METADATA_FILE = CACHE_DIR / "cache_metadata.json"
 
@@ -41,7 +42,7 @@ def load_event_ids() -> dict[str, list[str]]:
         with EVENT_IDS_FILE.open() as f:
             data = json.load(f)
             # Skip non-stage keys (like _comment, _instructions)
-            # Stage numbers can be "1", "2", "3.1", "3.2", etc.
+            # Stage numbers can be "1a", "2", or "1" for both 1a and 1b
             return {k: v for k, v in data.items() if k[0].isdigit()}
     return {}
 
@@ -51,7 +52,7 @@ def load_event_timestamps() -> dict[str, str]:
     timestamps_file = DATA_DIR / "event_timestamps.json"
     if timestamps_file.exists():
         with timestamps_file.open() as f:
-            return json.load(f)
+            return {str(k): str(v) for k, v in json.load(f).items()}
     return {}
 
 
@@ -64,7 +65,7 @@ def save_event_timestamps(timestamps: dict[str, str]) -> None:
     logger.info(f"Saved {len(timestamps)} event timestamps")
 
 
-def load_cache_metadata() -> dict:
+def load_cache_metadata() -> JsonObject:
     """Load cache metadata tracking finalized events."""
     if CACHE_METADATA_FILE.exists():
         with CACHE_METADATA_FILE.open() as f:
@@ -72,7 +73,7 @@ def load_cache_metadata() -> dict:
     return {"finalized_stages": {}, "event_cache": {}}
 
 
-def save_cache_metadata(metadata: dict) -> None:
+def save_cache_metadata(metadata: JsonObject) -> None:
     """Save cache metadata."""
     CACHE_METADATA_FILE.parent.mkdir(parents=True, exist_ok=True)
     with CACHE_METADATA_FILE.open("w") as f:
@@ -151,7 +152,7 @@ def load_cached_race_results(stage: str) -> list[RaceResult] | None:
     return [RaceResult.model_validate(r) for r in data]
 
 
-def save_stage_results(stage: str, group: str, results: list) -> None:
+def save_stage_results(stage: str, group: str, results: list[StageResult]) -> None:
     """Save processed stage results to cache."""
     cache_file = CACHE_DIR / f"stage_{stage}_group_{group}.json"
     cache_file.parent.mkdir(parents=True, exist_ok=True)
@@ -164,7 +165,7 @@ def save_stage_results(stage: str, group: str, results: list) -> None:
 
 def discover_event_ids(
     client: ZwiftPowerClient,
-    tour_config,
+    tour_config: TourConfig,
     force: bool = False,
 ) -> dict[str, list[str]]:
     """Discover TdZ event IDs from ZwiftPower."""
@@ -187,8 +188,8 @@ def discover_event_ids(
                 client,
                 stage.number,
                 stage_route,
-                stage.start_date,
-                stage.end_date,
+                stage.start_datetime,
+                stage.end_datetime,
             )
             # Extract IDs and timestamps
             ids = []
@@ -213,9 +214,10 @@ def fetch_stage_from_zwiftpower(
     client: ZwiftPowerClient,
     stage_number: str,
     event_ids: list[str],
-    rider_registry,
+    rider_registry: RiderRegistry,
     use_cache: bool = True,
     stage_is_complete: bool = False,
+    option_letter: str | None = None,
 ) -> list[RaceResult]:
     """Fetch results for a stage from ZwiftPower.
 
@@ -226,6 +228,8 @@ def fetch_stage_from_zwiftpower(
         rider_registry: Registry of KWCC riders
         use_cache: Whether to use cached results
         stage_is_complete: Whether the stage has ended (past end_date)
+        option_letter: Route letter that counts. Stages 1a and 1b share events, so
+            this is what tells them apart
 
     Returns:
         List of race results for KWCC riders
@@ -281,6 +285,7 @@ def fetch_stage_from_zwiftpower(
                 stage_number,
                 rider_registry,
                 event_timestamp=event_ts,
+                category_filter=option_letter,
             )
             logger.info(f"Got {len(results)} KWCC results from event {event_id}")
 
@@ -326,6 +331,7 @@ def fetch_all_stages(
         return
 
     rider_registry = load_riders_from_csv(RIDERS_CSV)
+    rider_registry.handicaps = load_handicaps_from_json(DATA_DIR / "handicaps.json")
     logger.info(f"Loaded {len(rider_registry.riders)} riders")
 
     # Get tour config
@@ -333,7 +339,13 @@ def fetch_all_stages(
 
     # Determine which stages to fetch
     if stages:
-        stages_to_fetch = [s for s in tour_config.stages if s.number in stages]
+        for number in stages:
+            if not any(s.is_selected_by(number) for s in tour_config.stages):
+                logger.error(f"No such stage: {number}")
+                return
+        stages_to_fetch = [
+            s for s in tour_config.stages if any(s.is_selected_by(n) for n in stages)
+        ]
     else:
         # Fetch all stages up to current
         today = date.today()
@@ -362,7 +374,7 @@ def fetch_all_stages(
 
         # Fetch each stage
         for stage in stages_to_fetch:
-            stage_event_ids = event_ids.get(stage.number, [])
+            stage_event_ids = stage.get_configured_events(event_ids)
 
             if not stage_event_ids:
                 logger.warning(f"No event IDs for Stage {stage.number}")
@@ -371,6 +383,7 @@ def fetch_all_stages(
             logger.info(f"Fetching Stage {stage.number}: {stage.name}")
 
             # Fetch raw results
+            course = stage.primary_course
             race_results = fetch_stage_from_zwiftpower(
                 client,
                 stage.number,
@@ -378,6 +391,7 @@ def fetch_all_stages(
                 rider_registry,
                 use_cache=not force_refresh,
                 stage_is_complete=stage.is_complete,
+                option_letter=course.option_letter if course else None,
             )
 
             if not race_results:
@@ -386,24 +400,26 @@ def fetch_all_stages(
 
             # Process with handicaps and penalties
             is_provisional = stage.is_active
-            group_a, group_b = process_stage_results(
+            group_a, group_b, uncategorized = process_stage_results(
                 race_results,
                 rider_registry,
                 stage.number,
                 is_provisional=is_provisional,
                 penalty_config=DEFAULT_PENALTY_CONFIG,
+                stage=stage,
             )
 
             # Save processed results
             save_stage_results(stage.number, "A", group_a)
             save_stage_results(stage.number, "B", group_b)
+            save_stage_results(stage.number, "uncategorized", uncategorized)
 
             logger.info(
                 f"Stage {stage.number}: {len(group_a)} Group A, {len(group_b)} Group B"
             )
 
 
-def main():
+def main() -> None:
     """Main entry point."""
     # Load environment variables from .env file
     load_dotenv()
@@ -416,7 +432,7 @@ Examples:
   # Set event IDs manually (find them on ZwiftPower)
   uv run python scripts/fetch_zwiftpower.py --set-event-ids '{"1": ["4905273", "4905274"]}'
 
-  # Fetch results for stage 1 using configured event IDs
+  # Fetch results for stages 1a and 1b, which share event IDs under "1"
   uv run python scripts/fetch_zwiftpower.py --stages 1
 
   # Force refresh cached data
@@ -449,7 +465,8 @@ How to find event IDs:
         "-s",
         type=str,
         nargs="+",
-        help="Specific stages to fetch (e.g., 1 2 3.1 3.2, default: all available)",
+        help="Stages to fetch (e.g., 1a 2, or 1 for both 1a and 1b, default: all "
+        "available)",
     )
     parser.add_argument(
         "--force",
@@ -472,7 +489,8 @@ How to find event IDs:
         "--add-event",
         nargs=2,
         metavar=("STAGE", "EVENT_ID"),
-        help="Add a single event ID to a stage (e.g., --add-event 1 4905273)",
+        help="Add an event ID to a stage (e.g., --add-event 1 4905273, where 1 is "
+        "both 1a and 1b)",
     )
     parser.add_argument(
         "--show-config",
@@ -487,12 +505,9 @@ How to find event IDs:
         event_ids = load_event_ids()
         print("\nConfigured Event IDs:")
         print("-" * 40)
-        for stage in STAGE_ORDER:
-            ids = event_ids.get(stage, [])
-            if ids:
-                print(f"Stage {stage}: {', '.join(ids)}")
-            else:
-                print(f"Stage {stage}: (not configured)")
+        for stage in get_tour_config().stages:
+            ids = stage.get_configured_events(event_ids)
+            print(f"Stage {stage.number}: {', '.join(ids) or '(not configured)'}")
         print("-" * 40)
         print(f"\nConfig file: {EVENT_IDS_FILE}")
         return
@@ -512,7 +527,7 @@ How to find event IDs:
 
     # Add single event
     if args.add_event:
-        stage = args.add_event[0]  # Keep as string (e.g., "1", "3.1", "3.2")
+        stage = args.add_event[0]  # Keep as string (e.g., "1", "1a", "2")
         event_id = args.add_event[1]
         event_ids = load_event_ids()
         if stage not in event_ids:
@@ -528,7 +543,7 @@ How to find event IDs:
     # Check if we have event IDs before trying to fetch
     if not args.discover_events:
         event_ids = load_event_ids()
-        has_ids = any(len(v) > 0 for v in event_ids.values() if isinstance(v, list))
+        has_ids = any(len(v) > 0 for v in event_ids.values())
         if not has_ids:
             print("\n" + "=" * 60)
             print("No event IDs configured!")

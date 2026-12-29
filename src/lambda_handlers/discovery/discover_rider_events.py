@@ -6,30 +6,13 @@ import os
 import time
 from datetime import UTC, datetime
 
-import boto3
-
+from src.aws_clients import get_dynamodb_resource as _get_dynamodb_resource
+from src.aws_clients import get_secretsmanager_client as _get_secretsmanager_client
 from src.fetcher.client import ZwiftPowerClient
+from src.json_types import JsonObject
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
-
-# Lazy-loaded AWS clients (avoid import-time initialization for testability)
-_clients: dict = {}
-_resources: dict = {}
-
-
-def _get_dynamodb_resource():
-    """Get or create DynamoDB resource."""
-    if "dynamodb" not in _resources:
-        _resources["dynamodb"] = boto3.resource("dynamodb")
-    return _resources["dynamodb"]
-
-
-def _get_secretsmanager_client():
-    """Get or create Secrets Manager client."""
-    if "secretsmanager" not in _clients:
-        _clients["secretsmanager"] = boto3.client("secretsmanager")
-    return _clients["secretsmanager"]
 
 
 # TTL for staging table entries (7 days in seconds)
@@ -45,13 +28,13 @@ def get_zwiftpower_credentials() -> tuple[str, str]:
     response = _get_secretsmanager_client().get_secret_value(SecretId=secret_arn)
     secret = json.loads(response["SecretString"])
 
-    return secret.get("username", ""), secret.get("password", "")
+    return str(secret.get("username", "")), str(secret.get("password", ""))
 
 
 def get_rider_race_history(
     client: ZwiftPowerClient,
     rider_id: str,
-) -> list[dict]:
+) -> list[JsonObject]:
     """
     Fetch a rider's race history from ZwiftPower.
 
@@ -97,7 +80,7 @@ def is_in_stage_range(
     return start_dt <= event_dt <= end_dt
 
 
-def write_to_staging(table_name: str, events: list[dict]) -> int:
+def write_to_staging(table_name: str, events: list[JsonObject]) -> int:
     """
     Write discovered events to DynamoDB staging table.
 
@@ -129,7 +112,7 @@ def write_to_staging(table_name: str, events: list[dict]) -> int:
     return len(events)
 
 
-def handler(event, context):  # noqa: ARG001
+def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
     """
     Discover TDZ events from a single rider's race history.
 

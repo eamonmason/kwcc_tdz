@@ -1,14 +1,17 @@
 """Handicap and penalty calculation and result processing."""
 
+from src.models.handicaps import DEFAULT_HANDICAPS, Handicaps
 from src.models.penalty import (
     DEFAULT_PENALTY_CONFIG,
     PenaltyConfig,
     PenaltyEvent,
+    as_utc,
     calculate_penalty_from_events,
 )
 from src.models.result import RaceResult, StageResult
 from src.models.rider import Rider, RiderRegistry
 from src.models.tour import Stage
+from src.processor.regroup import split_and_rank
 
 
 def apply_handicap_and_penalty(
@@ -17,6 +20,7 @@ def apply_handicap_and_penalty(
     penalty_config: PenaltyConfig | None = None,
     penalty_events: list[PenaltyEvent] | None = None,
     race_penalty_seconds: int = 0,
+    handicaps: Handicaps = DEFAULT_HANDICAPS,
 ) -> StageResult:
     """
     Apply handicap and penalty adjustments to a race result.
@@ -27,6 +31,7 @@ def apply_handicap_and_penalty(
         penalty_config: Optional penalty configuration (legacy, used if penalty_events not provided)
         penalty_events: Optional list of penalty events for per-course penalties (preferred)
         race_penalty_seconds: Penalty for race events (vs rides)
+        handicaps: Handicap minutes for the season
 
     Returns:
         StageResult with handicap and penalty applied
@@ -50,9 +55,8 @@ def apply_handicap_and_penalty(
 
         if penalty_seconds > 0:
             # Determine penalty reason from event time
-            event_hour = race_result.timestamp.hour
-            day_name = race_result.timestamp.strftime("%A")
-            penalty_reason = f"{day_name} {event_hour}:00 UTC event"
+            start = as_utc(race_result.timestamp)
+            penalty_reason = f"{start:%A} {start.hour}:00 UTC event"
 
     # Add race event penalty if applicable
     if race_penalty_seconds > 0:
@@ -69,7 +73,7 @@ def apply_handicap_and_penalty(
         race_group=rider.race_group,
         handicap_group=rider.handicap_group,
         raw_time_seconds=race_result.raw_time_seconds,
-        handicap_seconds=rider.handicap_seconds,
+        handicap_seconds=handicaps.seconds(rider.handicap_group),
         penalty_seconds=penalty_seconds,
         penalty_reason=penalty_reason,
         position=0,  # Will be calculated after sorting
@@ -95,7 +99,7 @@ def apply_handicap(
 def process_stage_results(
     race_results: list[RaceResult],
     rider_registry: RiderRegistry,
-    stage_number: str,  # noqa: ARG001
+    stage_number: str,
     is_provisional: bool = False,
     penalty_config: PenaltyConfig | None = None,
     stage: Stage | None = None,
@@ -104,8 +108,7 @@ def process_stage_results(
     Process race results into stage results with handicaps and penalties.
 
     For riders with multiple results (e.g., from different events during the week),
-    keeps only their best result based on adjusted time (raw + handicap + penalty).
-    This ensures penalties are considered when determining a rider's fastest race.
+    keeps only their fastest raw time. Any penalty on that ride is then added.
 
     Args:
         race_results: Raw race results from ZwiftPower (may include multiple per rider)
@@ -116,16 +119,17 @@ def process_stage_results(
         stage: Optional Stage object for per-course penalty lookup (preferred)
 
     Returns:
-        Tuple of (group_a_results, group_b_results, uncategorized_results), sorted by adjusted time
+        Tuple of (group_a_results, group_b_results, uncategorized_results), sorted by
+        stage time (raw + penalty)
     """
     # Use default penalty config as fallback if not provided
     if penalty_config is None:
         penalty_config = DEFAULT_PENALTY_CONFIG
 
+    rider_registry = rider_registry.as_of(stage_number)
+
     # Filter and process only KWCC riders
-    group_a_results: list[StageResult] = []
-    group_b_results: list[StageResult] = []
-    uncategorized_results: list[StageResult] = []
+    stage_results: list[StageResult] = []
 
     for race_result in race_results:
         rider = rider_registry.get_by_zwiftpower_id(race_result.rider_id)
@@ -157,69 +161,13 @@ def process_stage_results(
             penalty_config=penalty_config if penalty_events is None else None,
             penalty_events=penalty_events,
             race_penalty_seconds=race_penalty,
+            handicaps=rider_registry.handicaps,
         )
         stage_result.is_provisional = is_provisional
 
-        if rider.race_group == "A":
-            group_a_results.append(stage_result)
-        elif rider.race_group == "B":
-            group_b_results.append(stage_result)
-        else:
-            # Uncategorized rider (no handicap group assigned)
-            uncategorized_results.append(stage_result)
+        stage_results.append(stage_result)
 
-    # Keep only best result per rider (based on raw time)
-    group_a_results = get_best_result_per_rider(group_a_results)
-    group_b_results = get_best_result_per_rider(group_b_results)
-    uncategorized_results = get_best_result_per_rider(uncategorized_results)
-
-    # Sort by stage time (raw + penalty) and calculate positions/gaps for stage display
-    group_a_results = _calculate_positions_and_gaps(
-        group_a_results, use_stage_time=True
-    )
-    group_b_results = _calculate_positions_and_gaps(
-        group_b_results, use_stage_time=True
-    )
-    uncategorized_results = _calculate_positions_and_gaps(
-        uncategorized_results, use_stage_time=True
-    )
-
-    return group_a_results, group_b_results, uncategorized_results
-
-
-def _calculate_positions_and_gaps(
-    results: list[StageResult], use_stage_time: bool = False
-) -> list[StageResult]:
-    """
-    Sort results by adjusted time and calculate positions and gaps.
-
-    Args:
-        results: List of stage results to process
-        use_stage_time: If True, sort by stage_time_seconds (raw + penalty) instead of adjusted_time_seconds
-
-    Returns:
-        Sorted list with positions and gaps calculated
-    """
-    if not results:
-        return results
-
-    # Sort by adjusted time (includes raw time + handicap + penalty) or stage time (raw + penalty)
-    if use_stage_time:
-        sorted_results = sorted(results, key=lambda r: r.stage_time_seconds)
-        leader_time = sorted_results[0].stage_time_seconds
-
-        for i, result in enumerate(sorted_results):
-            result.position = i + 1
-            result.gap_to_leader = result.stage_time_seconds - leader_time
-    else:
-        sorted_results = sorted(results, key=lambda r: r.adjusted_time_seconds)
-        leader_time = sorted_results[0].adjusted_time_seconds
-
-        for i, result in enumerate(sorted_results):
-            result.position = i + 1
-            result.gap_to_leader = result.adjusted_time_seconds - leader_time
-
-    return sorted_results
+    return split_and_rank(get_best_result_per_rider(stage_results))
 
 
 def get_best_result_per_rider(
@@ -251,48 +199,12 @@ def get_best_result_per_rider(
 
     for result in results:
         rider_id = result.rider_id
-        if (
-            rider_id not in best_results
-            or result.raw_time_seconds < best_results[rider_id].raw_time_seconds
+        best = best_results.get(rider_id)
+        # If raw times are equal, the smaller penalty counts
+        if best is None or (result.raw_time_seconds, result.penalty_seconds) < (
+            best.raw_time_seconds,
+            best.penalty_seconds,
         ):
             best_results[rider_id] = result
 
     return list(best_results.values())
-
-
-def filter_results_by_gender(
-    results: list[StageResult], gender: str | None
-) -> list[StageResult]:
-    """
-    Filter results by gender.
-
-    Args:
-        results: Stage results to filter
-        gender: Gender to filter by ("M", "F", or None for unspecified)
-
-    Returns:
-        Filtered list of results
-    """
-    return [r for r in results if r.gender == gender]
-
-
-def split_results_by_gender(
-    results: list[StageResult],
-) -> tuple[list[StageResult], list[StageResult]]:
-    """
-    Split results into women's and men's results.
-
-    Args:
-        results: Stage results to split
-
-    Returns:
-        Tuple of (women_results, men_results)
-    """
-    women_results = filter_results_by_gender(results, "F")
-    men_results = filter_results_by_gender(results, "M")
-
-    # Recalculate positions and gaps within each gender group
-    women_results = _calculate_positions_and_gaps(women_results, use_stage_time=True)
-    men_results = _calculate_positions_and_gaps(men_results, use_stage_time=True)
-
-    return women_results, men_results

@@ -4,44 +4,14 @@ import json
 import logging
 import os
 
-import boto3
-from botocore.exceptions import ClientError
-
+from src.aws_clients import get_s3_client as _get_s3_client
+from src.aws_clients import get_secretsmanager_client as _get_secretsmanager_client
 from src.config import get_tour_config
-from src.models import RiderRegistry
+from src.json_types import JsonObject
+from src.persistence import load_rider_registry
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
-
-# Lazy-loaded AWS clients (avoid import-time initialization for testability)
-_clients: dict = {}
-
-
-def _get_s3_client():
-    """Get or create S3 client."""
-    if "s3" not in _clients:
-        _clients["s3"] = boto3.client("s3")
-    return _clients["s3"]
-
-
-def _get_secretsmanager_client():
-    """Get or create Secrets Manager client."""
-    if "secretsmanager" not in _clients:
-        _clients["secretsmanager"] = boto3.client("secretsmanager")
-    return _clients["secretsmanager"]
-
-
-def load_riders_from_s3(bucket: str, key: str = "config/riders.json") -> RiderRegistry:
-    """Load rider registry from S3."""
-    try:
-        response = _get_s3_client().get_object(Bucket=bucket, Key=key)
-        data = json.loads(response["Body"].read().decode("utf-8"))
-        return RiderRegistry.model_validate(data)
-    except ClientError as e:
-        if e.response["Error"]["Code"] == "NoSuchKey":
-            logger.warning(f"Riders file not found: s3://{bucket}/{key}")
-            return RiderRegistry(riders=[])
-        raise
 
 
 def get_zwiftpower_credentials() -> tuple[str, str]:
@@ -53,10 +23,10 @@ def get_zwiftpower_credentials() -> tuple[str, str]:
     response = _get_secretsmanager_client().get_secret_value(SecretId=secret_arn)
     secret = json.loads(response["SecretString"])
 
-    return secret.get("username", ""), secret.get("password", "")
+    return str(secret.get("username", "")), str(secret.get("password", ""))
 
 
-def handler(event, context):  # noqa: ARG001
+def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
     """
     Load configuration and prepare for distributed discovery.
 
@@ -78,7 +48,10 @@ def handler(event, context):  # noqa: ARG001
 
     try:
         # Load rider registry
-        rider_registry = load_riders_from_s3(data_bucket)
+        tour_config_prefix = get_tour_config().config_prefix
+        rider_registry = load_rider_registry(
+            _get_s3_client(), data_bucket, tour_config_prefix
+        )
         if not rider_registry.riders:
             logger.error("No riders found in registry")
             return {"statusCode": 500, "body": "No rider registry"}

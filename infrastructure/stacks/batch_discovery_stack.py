@@ -5,9 +5,12 @@ simpler, more cost-effective single Lambda that uses S3-based checkpointing
 for incremental progress.
 """
 
+# CDK names some parameters differently in its classes and its interfaces, so ty
+# rejects valid arguments. The "ty: ignore" comments below are only for that.
 from aws_cdk import (
     CfnOutput,
     Duration,
+    Environment,
     Stack,
 )
 from aws_cdk import aws_events as events
@@ -42,13 +45,19 @@ class BatchDiscoveryStack(Stack):
         construct_id: str,
         *,
         data_bucket: s3.IBucket,
-        zwiftpower_secret: secretsmanager.ISecret,
-        processor_lambda: lambda_.IFunction,
+        zwiftpower_secret: secretsmanager.ISecret | secretsmanager.Secret,
+        processor_lambda: lambda_.Function,
         env_name: str = "prod",
         enable_schedule: bool = True,
-        **kwargs,
+        env: Environment | None = None,
+        cross_region_references: bool | None = None,
     ) -> None:
-        super().__init__(scope, construct_id, **kwargs)
+        super().__init__(
+            scope,
+            construct_id,
+            env=env,
+            cross_region_references=cross_region_references,
+        )
 
         self._env_name = env_name
 
@@ -137,9 +146,9 @@ class BatchDiscoveryStack(Stack):
 
             self.hourly_rule.add_target(
                 targets.LambdaFunction(
-                    self.batch_discovery_lambda,
+                    self.batch_discovery_lambda,  # ty: ignore[invalid-argument-type]
                     retry_attempts=2,
-                )
+                )  # ty: ignore[invalid-argument-type]
             )
         else:
             self.hourly_rule = None

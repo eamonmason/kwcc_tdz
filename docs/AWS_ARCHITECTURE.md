@@ -1,8 +1,8 @@
-# KWCC Tour de Zwift 2026 - AWS Architecture
+# KWCC Tour de Zwift - AWS Architecture
 
 ## Overview
 
-This document describes the AWS architecture for the KWCC Tour de Zwift 2026 results tracking system. The system automatically fetches race results from ZwiftPower, applies handicap adjustments, and publishes results to a static website.
+This document describes the AWS architecture for the KWCC Tour de Zwift results tracking system. The system automatically fetches race results from ZwiftPower, applies handicap adjustments, and publishes results to a static website.
 
 ## Architecture Diagram
 
@@ -21,7 +21,7 @@ This document describes the AWS architecture for the KWCC Tour de Zwift 2026 res
 │                             AWS (eu-west-1)                                  │
 │                                                                             │
 │  ┌──────────────────────────────────────────────────────────────────────┐  │
-│  │ EventBridge (Cron: :05 past every hour)                               │  │
+│  │ EventBridge (Cron: every 15 minutes)                                  │  │
 │  └────────────────────────────────┬─────────────────────────────────────┘  │
 │                                   │                                         │
 │                                   ▼                                         │
@@ -94,7 +94,7 @@ This document describes the AWS architecture for the KWCC Tour de Zwift 2026 res
 | Lambda | `kwcc-tdz-data-fetcher-prod` | Fetches ZwiftPower results |
 | Lambda | `kwcc-tdz-results-processor-prod` | Generates website |
 | Lambda Layer | Dependencies | Python packages for Lambdas |
-| EventBridge Rule | `kwcc-tdz-hourly-fetch-prod` | Hourly trigger |
+| EventBridge Rule | `kwcc-tdz-hourly-fetch-prod` | Trigger every 15 minutes |
 | SNS Topic | `kwcc-tdz-alerts-prod` | Error notifications |
 | CloudWatch Alarms | Various | Monitor Lambda errors/throttles |
 
@@ -107,9 +107,9 @@ This document describes the AWS architecture for the KWCC Tour de Zwift 2026 res
 
 ## Data Flow
 
-1. **Hourly Trigger**: EventBridge triggers Data Fetcher Lambda at :05 past each hour
+1. **Trigger**: EventBridge triggers Data Fetcher Lambda every 15 minutes
 2. **Event Discovery**:
-   - Lambda checks S3 for event IDs (`config/event_ids.json`)
+   - Lambda checks S3 for event IDs (`config/{tour_id}/event_ids.json`)
    - If empty/missing, dynamically discovers events from ZwiftPower API
    - Searches for "Tour de Zwift" events matching stage number and date range
    - Scores candidates and selects up to 12 events per stage
@@ -130,11 +130,12 @@ This document describes the AWS architecture for the KWCC Tour de Zwift 2026 res
 ```
 s3://kwcc-tdz-2026-data-prod/
 ├── config/
-│   ├── riders.json             # Rider registry with ZwiftPower IDs (required)
-│   ├── event_ids.json          # Stage event ID mappings (optional, auto-discovered)
-│   └── event_timestamps.json   # Event start times (populated by discovery)
+│   └── tdz-2027/               # One folder per tour
+│       ├── riders.json             # Rider registry with ZwiftPower IDs (required)
+│       ├── event_ids.json          # Stage event ID mappings (optional, auto-discovered)
+│       └── event_timestamps.json   # Event start times (optional)
 └── results/
-    └── tdz-2026/
+    └── tdz-2027/
         ├── stage_1_group_A.json
         ├── stage_1_group_B.json
         ├── stage_2_group_A.json
@@ -188,10 +189,10 @@ Upload rider registry and event IDs to S3:
 
 ```bash
 # Upload riders
-aws s3 cp data/riders.json s3://kwcc-tdz-2026-data-prod/config/riders.json
+aws s3 cp data/riders.json s3://kwcc-tdz-2026-data-prod/config/tdz-2027/riders.json
 
 # Upload event IDs (if known)
-aws s3 cp data/event_ids.json s3://kwcc-tdz-2026-data-prod/config/event_ids.json
+aws s3 cp data/event_ids.json s3://kwcc-tdz-2026-data-prod/config/tdz-2027/event_ids.json
 ```
 
 ### GitHub Actions Setup
@@ -229,10 +230,10 @@ aws lambda invoke \
 |--------|-------|-----|
 | Data Storage | `data/` directory | S3 buckets |
 | Configuration | `data/riders.json` | S3 `config/riders.json` |
-| Event IDs | `data/event_ids.json` | S3 `config/event_ids.json` |
+| Event IDs | `data/event_ids.json` | S3 `config/{tour_id}/event_ids.json` |
 | Credentials | Environment variables | Secrets Manager |
 | Website Output | `output/` directory | S3 website bucket |
-| Scheduling | Manual | EventBridge hourly |
+| Scheduling | Manual | EventBridge, every 15 minutes |
 | CDN | Python HTTP server | CloudFront |
 
 ## Migration from Local to AWS
@@ -258,12 +259,12 @@ aws lambda invoke \
    with open('data/riders.json', 'w') as f:
        json.dump(registry.model_dump(), f, indent=2)
    "
-   aws s3 cp data/riders.json s3://kwcc-tdz-2026-data-prod/config/riders.json
+   aws s3 cp data/riders.json s3://kwcc-tdz-2026-data-prod/config/tdz-2027/riders.json
    ```
 
 4. **Upload Event IDs** (once discovered)
    ```bash
-   aws s3 cp data/event_ids.json s3://kwcc-tdz-2026-data-prod/config/event_ids.json
+   aws s3 cp data/event_ids.json s3://kwcc-tdz-2026-data-prod/config/tdz-2027/event_ids.json
    ```
 
 5. **Verify**
@@ -282,7 +283,7 @@ aws lambda invoke \
 
 | Service | Estimated Monthly Cost |
 |---------|----------------------|
-| Lambda | ~$0.50 (hourly invocations) |
+| Lambda | ~$0.50 (invocations every 15 minutes) |
 | S3 | ~$0.10 (minimal storage) |
 | CloudFront | ~$1.00 (low traffic) |
 | Secrets Manager | ~$0.40 (1 secret) |

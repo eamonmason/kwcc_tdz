@@ -4,6 +4,7 @@ import json
 import logging
 import time
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 import boto3
 from botocore.exceptions import ClientError
@@ -11,6 +12,10 @@ from botocore.exceptions import ClientError
 from src.discovery.checkpoint import DiscoveryCheckpoint
 from src.fetcher.client import ZwiftPowerClient
 from src.fetcher.events import get_event_details
+from src.json_types import JsonObject
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3 import S3Client
 
 logger = logging.getLogger(__name__)
 
@@ -35,8 +40,8 @@ class BatchResultsFetcher:
         bucket: str,
         batch_size: int = DEFAULT_BATCH_SIZE,
         batch_delay: float = DEFAULT_BATCH_DELAY,
-        s3_client=None,
-    ):
+        s3_client: "S3Client | None" = None,
+    ) -> None:
         """
         Initialize the results fetcher.
 
@@ -54,7 +59,7 @@ class BatchResultsFetcher:
         self._s3_client = s3_client
 
     @property
-    def s3_client(self):
+    def s3_client(self) -> "S3Client":
         """Lazy-load S3 client."""
         if self._s3_client is None:
             self._s3_client = boto3.client("s3")
@@ -74,7 +79,7 @@ class BatchResultsFetcher:
     def fetch_event(
         self,
         event_id: str,
-        event_info: dict,
+        event_info: JsonObject,
         checkpoint: DiscoveryCheckpoint,
     ) -> tuple[int, str]:
         """
@@ -213,7 +218,7 @@ class BatchResultsFetcher:
 
 def get_fetched_events_from_checkpoint(
     checkpoint: DiscoveryCheckpoint,
-) -> list[dict]:
+) -> list[JsonObject]:
     """
     Build list of fetched event info from checkpoint for processing.
 

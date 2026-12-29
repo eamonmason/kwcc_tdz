@@ -16,7 +16,7 @@ from src.processor.handicap import (
 class TestApplyHandicap:
     """Tests for apply_handicap function."""
 
-    def test_apply_handicap_a1_rider(self):
+    def test_apply_handicap_a1_rider(self) -> None:
         """Test handicap applied to A1 rider (+10 min)."""
         rider = Rider(name="Fast A", zwiftpower_id="1", handicap_group="A1")
         race_result = RaceResult(
@@ -36,7 +36,7 @@ class TestApplyHandicap:
         assert stage_result.adjusted_time_seconds == 3000  # 50 min
         assert stage_result.penalty_seconds == 0
 
-    def test_apply_handicap_a3_scratch_rider(self):
+    def test_apply_handicap_a3_scratch_rider(self) -> None:
         """Test handicap for A3 scratch rider (0 min)."""
         rider = Rider(name="Slow A", zwiftpower_id="3", handicap_group="A3")
         race_result = RaceResult(
@@ -54,7 +54,7 @@ class TestApplyHandicap:
         assert stage_result.handicap_seconds == 0
         assert stage_result.adjusted_time_seconds == 2700  # No change
 
-    def test_apply_handicap_b1_rider(self):
+    def test_apply_handicap_b1_rider(self) -> None:
         """Test handicap applied to B1 rider (+15 min)."""
         rider = Rider(name="Fast B", zwiftpower_id="4", handicap_group="B1")
         race_result = RaceResult(
@@ -72,7 +72,7 @@ class TestApplyHandicap:
         assert stage_result.handicap_seconds == 900  # +15 min
         assert stage_result.adjusted_time_seconds == 3300  # 55 min
 
-    def test_apply_handicap_b3_rider(self):
+    def test_apply_handicap_b3_rider(self) -> None:
         """Test handicap applied to B3 rider (+4 min)."""
         rider = Rider(name="Mid B", zwiftpower_id="6", handicap_group="B3")
         race_result = RaceResult(
@@ -90,7 +90,7 @@ class TestApplyHandicap:
         assert stage_result.handicap_seconds == 240  # +4 min
         assert stage_result.adjusted_time_seconds == 2940
 
-    def test_apply_handicap_preserves_rider_info(self):
+    def test_apply_handicap_preserves_rider_info(self) -> None:
         """Test that rider info is correctly transferred."""
         rider = Rider(name="Test Rider", zwiftpower_id="123", handicap_group="A2")
         race_result = RaceResult(
@@ -116,7 +116,7 @@ class TestApplyHandicap:
 class TestApplyHandicapAndPenalty:
     """Tests for apply_handicap_and_penalty function."""
 
-    def test_no_penalty_when_config_none(self):
+    def test_no_penalty_when_config_none(self) -> None:
         """Test no penalty applied when config is None."""
         rider = Rider(name="Test", zwiftpower_id="1", handicap_group="A1")
         race_result = RaceResult(
@@ -136,7 +136,7 @@ class TestApplyHandicapAndPenalty:
         assert stage_result.penalty_seconds == 0
         assert stage_result.penalty_reason == ""
 
-    def test_penalty_applied_for_monday_5pm(self):
+    def test_penalty_applied_for_monday_5pm(self) -> None:
         """Test penalty applied for Monday 5pm event."""
         rider = Rider(name="Test", zwiftpower_id="1", handicap_group="A1")
         race_result = RaceResult(
@@ -157,7 +157,7 @@ class TestApplyHandicapAndPenalty:
         assert "Monday" in stage_result.penalty_reason
         assert "17:00" in stage_result.penalty_reason
 
-    def test_combined_handicap_and_penalty(self):
+    def test_combined_handicap_and_penalty(self) -> None:
         """Test both handicap and penalty are applied."""
         rider = Rider(name="Test", zwiftpower_id="1", handicap_group="A1")
         race_result = RaceResult(
@@ -177,7 +177,7 @@ class TestApplyHandicapAndPenalty:
         # 40 min raw + 10 min handicap + 1 min penalty = 51 min
         assert stage_result.adjusted_time_seconds == 3060
 
-    def test_no_penalty_for_non_penalty_event(self):
+    def test_no_penalty_for_non_penalty_event(self) -> None:
         """Test no penalty for regular Tuesday event."""
         rider = Rider(name="Test", zwiftpower_id="1", handicap_group="A1")
         race_result = RaceResult(
@@ -201,7 +201,9 @@ class TestApplyHandicapAndPenalty:
 class TestProcessStageResults:
     """Tests for process_stage_results function."""
 
-    def test_process_splits_groups(self, sample_riders, sample_race_results):
+    def test_process_splits_groups(
+        self, sample_riders: list[Rider], sample_race_results: list[RaceResult]
+    ) -> None:
         """Test results are split into Group A and Group B."""
         registry = RiderRegistry(riders=sample_riders)
 
@@ -217,7 +219,9 @@ class TestProcessStageResults:
         assert all(r.race_group == "A" for r in group_a)
         assert all(r.race_group == "B" for r in group_b)
 
-    def test_process_calculates_positions(self, sample_riders, sample_race_results):
+    def test_process_calculates_positions(
+        self, sample_riders: list[Rider], sample_race_results: list[RaceResult]
+    ) -> None:
         """Test positions are calculated correctly after handicap."""
         registry = RiderRegistry(riders=sample_riders)
 
@@ -232,7 +236,9 @@ class TestProcessStageResults:
         assert group_a[1].position == 2
         assert group_a[2].position == 3
 
-    def test_process_calculates_gaps(self, sample_riders, sample_race_results):
+    def test_process_calculates_gaps(
+        self, sample_riders: list[Rider], sample_race_results: list[RaceResult]
+    ) -> None:
         """Test gaps to leader are calculated correctly."""
         registry = RiderRegistry(riders=sample_riders)
 
@@ -245,7 +251,7 @@ class TestProcessStageResults:
         assert group_a[0].gap_to_leader == 0  # Leader
         assert group_a[1].gap_to_leader > 0  # Behind leader
 
-    def test_process_with_penalty_config(self, sample_riders):
+    def test_process_with_penalty_config(self, sample_riders: list[Rider]) -> None:
         """Test results include penalties when configured."""
         registry = RiderRegistry(riders=sample_riders)
 
@@ -272,7 +278,7 @@ class TestProcessStageResults:
         assert len(group_a) == 1
         assert group_a[0].penalty_seconds == 60
 
-    def test_process_filters_unknown_riders(self, sample_riders):
+    def test_process_filters_unknown_riders(self, sample_riders: list[Rider]) -> None:
         """Test unknown riders are filtered out."""
         registry = RiderRegistry(riders=sample_riders)
 
@@ -306,7 +312,9 @@ class TestProcessStageResults:
         total_results = len(group_a) + len(group_b)
         assert total_results == 1  # Only known rider
 
-    def test_process_sets_provisional_flag(self, sample_riders, sample_race_results):
+    def test_process_sets_provisional_flag(
+        self, sample_riders: list[Rider], sample_race_results: list[RaceResult]
+    ) -> None:
         """Test provisional flag is set on results."""
         registry = RiderRegistry(riders=sample_riders)
 
@@ -324,7 +332,7 @@ class TestProcessStageResults:
 class TestGetBestResultPerRider:
     """Tests for get_best_result_per_rider function."""
 
-    def test_single_result_per_rider(self):
+    def test_single_result_per_rider(self) -> None:
         """Test single results are preserved."""
         results = [
             StageResult(
@@ -355,7 +363,7 @@ class TestGetBestResultPerRider:
 
         assert len(best) == 2
 
-    def test_keeps_best_result(self):
+    def test_keeps_best_result(self) -> None:
         """Test only best result per rider is kept."""
         results = [
             # First attempt - slower
@@ -389,7 +397,7 @@ class TestGetBestResultPerRider:
         assert len(best) == 1
         assert best[0].raw_time_seconds == 2400  # Best result
 
-    def test_selects_fastest_raw_time(self):
+    def test_selects_fastest_raw_time(self) -> None:
         """
         Test best result is based on FASTEST RAW TIME, not adjusted time.
 
@@ -442,7 +450,7 @@ class TestGetBestResultPerRider:
             best[0].adjusted_time_seconds == 3370
         )  # Slower adjusted time, but that's OK
 
-    def test_empty_list(self):
+    def test_empty_list(self) -> None:
         """Test empty list returns empty list."""
         assert get_best_result_per_rider([]) == []
 
@@ -450,7 +458,7 @@ class TestGetBestResultPerRider:
 class TestProcessStageResultsWithMultipleRaces:
     """Tests for process_stage_results with multiple races per rider."""
 
-    def test_penalty_uses_fastest_raw_time(self):
+    def test_penalty_uses_fastest_raw_time(self) -> None:
         """
         Test that FASTEST RAW TIME is selected, even with penalty.
 
@@ -509,7 +517,7 @@ class TestProcessStageResultsWithMultipleRaces:
             result.adjusted_time_seconds == 2075
         )  # 33:35 + 1min penalty (B4 has 0 handicap)
 
-    def test_multiple_riders_with_multiple_races(self):
+    def test_multiple_riders_with_multiple_races(self) -> None:
         """Test multiple riders each with multiple race results."""
         riders = [
             Rider(name="Rider A", zwiftpower_id="1", handicap_group="A1"),
@@ -575,7 +583,7 @@ class TestProcessStageResultsWithMultipleRaces:
 class TestGuestRiderHandling:
     """Tests for guest rider functionality."""
 
-    def test_guest_flag_propagated_to_stage_result(self):
+    def test_guest_flag_propagated_to_stage_result(self) -> None:
         """Test guest flag is carried from Rider to StageResult."""
         guest_rider = Rider(
             name="Guest Rider",
@@ -598,7 +606,7 @@ class TestGuestRiderHandling:
         assert stage_result.guest is True
         assert stage_result.rider_name == "Guest Rider"
 
-    def test_non_guest_rider_has_false_guest_flag(self):
+    def test_non_guest_rider_has_false_guest_flag(self) -> None:
         """Test non-guest rider has guest=False by default."""
         regular_rider = Rider(
             name="Club Member",
@@ -619,7 +627,7 @@ class TestGuestRiderHandling:
 
         assert stage_result.guest is False
 
-    def test_guest_rider_appears_in_stage_results(self):
+    def test_guest_rider_appears_in_stage_results(self) -> None:
         """Test guest riders appear in stage results with other riders."""
         riders = [
             Rider(name="Club Rider", zwiftpower_id="1", handicap_group="A1"),
@@ -669,7 +677,7 @@ class TestGuestRiderHandling:
 class TestRaceEventPenalty:
     """Tests for race event penalty handling."""
 
-    def test_race_penalty_applied(self):
+    def test_race_penalty_applied(self) -> None:
         """Test race event penalty is applied when configured."""
         from src.models.tour import Course, Stage
 
@@ -719,7 +727,7 @@ class TestRaceEventPenalty:
         assert group_a[0].penalty_seconds == 60
         assert "Race event" in group_a[0].penalty_reason
 
-    def test_race_penalty_combined_with_time_penalty(self):
+    def test_race_penalty_combined_with_time_penalty(self) -> None:
         """Test race penalty is combined with time-based penalty."""
         from src.models.penalty import PenaltyEvent
         from src.models.tour import Course, Stage
@@ -780,7 +788,7 @@ class TestRaceEventPenalty:
         assert "Monday" in group_a[0].penalty_reason
         assert "Race event" in group_a[0].penalty_reason
 
-    def test_no_race_penalty_for_ride_events(self):
+    def test_no_race_penalty_for_ride_events(self) -> None:
         """Test no race penalty is applied for ride (non-race) events."""
         from src.models.tour import Course, Stage
 
@@ -833,7 +841,7 @@ class TestRaceEventPenalty:
 class TestRaceEventExclusion:
     """Tests for race event exclusion (Stages 2-6)."""
 
-    def test_race_events_excluded_when_not_allowed(self):
+    def test_race_events_excluded_when_not_allowed(self) -> None:
         """Test race events are excluded when allow_race_events=False."""
         from src.models.tour import Course, Stage
 
@@ -898,7 +906,7 @@ class TestRaceEventExclusion:
         assert group_a[0].event_id == "ride456"
         assert group_a[0].raw_time_seconds == 2400
 
-    def test_multiple_riders_some_race_some_ride(self):
+    def test_multiple_riders_some_race_some_ride(self) -> None:
         """Test some riders do race (excluded) while others do ride (included)."""
         from src.models.tour import Course, Stage
 

@@ -19,7 +19,9 @@ from dotenv import load_dotenv
 # Add src to path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from src.config import get_tour_config
 from src.fetcher.client import ZwiftPowerClient
+from src.json_types import JsonObject
 from src.persistence.raw_events import RawEventStore
 
 logging.basicConfig(
@@ -37,7 +39,7 @@ ZWIFTPOWER_USERNAME = os.environ.get("ZWIFTPOWER_USERNAME", "")
 ZWIFTPOWER_PASSWORD = os.environ.get("ZWIFTPOWER_PASSWORD", "")
 
 
-def get_rider_race_history(client: ZwiftPowerClient, rider_id: str) -> list[dict]:
+def get_rider_race_history(client: ZwiftPowerClient, rider_id: str) -> list[JsonObject]:
     """
     Fetch a rider's race history from ZwiftPower.
 
@@ -70,7 +72,7 @@ def get_rider_race_history(client: ZwiftPowerClient, rider_id: str) -> list[dict
     return []
 
 
-def extract_tdz_events(race_history: list[dict]) -> list[dict]:
+def extract_tdz_events(race_history: list[JsonObject]) -> list[JsonObject]:
     """
     Extract Tour de Zwift events from race history.
 
@@ -97,10 +99,10 @@ def extract_tdz_events(race_history: list[dict]) -> list[dict]:
         if "tour de zwift" not in event_name_lower:
             continue
 
-        # Only include 2026 events (January 2026 onwards)
-        # January 1, 2026 00:00:00 UTC = 1767225600
+        # Only include 2027 events (January 2027 onwards)
+        # January 1, 2027 00:00:00 UTC = 1798761600
         event_timestamp = result.get("event_date", 0)
-        if event_timestamp < 1767225600:  # Before Jan 1, 2026
+        if event_timestamp < 1798761600:  # Before Jan 1, 2027
             continue
 
         # Get event ID
@@ -138,7 +140,7 @@ def extract_tdz_events(race_history: list[dict]) -> list[dict]:
     return tdz_events
 
 
-def main():
+def main() -> None:
     """Main function to backfill events from rider history."""
     logger.info(f"Backfilling events from rider history to {DATA_BUCKET}")
 
@@ -148,7 +150,9 @@ def main():
 
     # Initialize S3 client and raw event store
     s3_client = boto3.client("s3")
-    raw_store = RawEventStore(DATA_BUCKET, s3_client=s3_client)
+    raw_store = RawEventStore(
+        DATA_BUCKET, s3_client=s3_client, tour_id=get_tour_config().tour_id
+    )
 
     # Load existing persisted events
     persisted_events = raw_store.load_events()
@@ -156,7 +160,9 @@ def main():
 
     # Load riders from S3
     try:
-        response = s3_client.get_object(Bucket=DATA_BUCKET, Key="config/riders.json")
+        response = s3_client.get_object(
+            Bucket=DATA_BUCKET, Key=f"{get_tour_config().config_prefix}/riders.json"
+        )
         riders_data = json.loads(response["Body"].read().decode("utf-8"))
         riders = riders_data.get("riders", [])
     except Exception as e:

@@ -6,7 +6,7 @@ repos:
   # Ruff - Fast Python linter and formatter
   # NOTE: Keep this version in sync with pyproject.toml dev dependencies
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.9.9
+    rev: v0.17.8
     hooks:
       # Run the linter
       - id: ruff
@@ -14,9 +14,17 @@ repos:
       # Run the formatter
       - id: ruff-format
 
-  # Run pytest unit tests
+  # Checks that run in the project's own environment
   - repo: local
     hooks:
+      # The infrastructure code needs the cdk extra to be installed
+      - id: ty
+        name: ty
+        entry: uv run --frozen --extra dev --extra cdk ty check
+        language: system
+        types_or: [python, toml]
+        pass_filenames: false
+      # Run pytest unit tests
       - id: pytest
         name: pytest
         entry: uv run pytest tests/unit/ -v --tb=short

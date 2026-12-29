@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+from src.json_types import JsonObject
 from src.models.tour import DEFAULT_TOUR_REGISTRY, TourConfig, TourRegistry
 
 
@@ -66,7 +67,7 @@ def archive_tour(
 
 def create_new_tour_config(
     year: int,
-    stages_data: list[dict] | None = None,
+    stages_data: list[JsonObject] | None = None,
 ) -> TourConfig:
     """
     Create a new tour configuration for a given year.
@@ -116,6 +117,7 @@ def get_tour_s3_paths(tour_id: str) -> dict[str, str]:
         "results_prefix": f"results/{tour_id}",
         "config_prefix": f"config/{tour_id}",
         "riders_key": f"config/{tour_id}/riders.json",
+        "handicaps_key": f"config/{tour_id}/handicaps.json",
         "event_ids_key": f"config/{tour_id}/event_ids.json",
         "tour_config_key": f"config/{tour_id}/tour.json",
     }

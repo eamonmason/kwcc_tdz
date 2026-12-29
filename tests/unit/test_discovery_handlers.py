@@ -1,8 +1,25 @@
 """Tests for discovery Lambda handlers."""
 
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime
-from unittest.mock import MagicMock, patch
+from io import BytesIO
+from unittest.mock import MagicMock, Mock, patch
+
+from botocore.exceptions import ClientError
+
+from src.json_types import JsonObject
+
+
+def _only_riders(riders: JsonObject) -> Callable[..., JsonObject]:
+    """Act as a bucket that holds riders.json and nothing else."""
+
+    def get_object(Bucket: str, Key: str) -> JsonObject:
+        if not Key.endswith("/riders.json"):
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+        return {"Body": BytesIO(json.dumps(riders).encode())}
+
+    return get_object
 
 
 class TestLoadConfigHandler:
@@ -19,8 +36,8 @@ class TestLoadConfigHandler:
         },
     )
     def test_load_config_returns_riders_and_stages(
-        self, mock_get_tour_config, mock_get_s3, mock_get_secrets
-    ):
+        self, mock_get_tour_config: Mock, mock_get_s3: Mock, mock_get_secrets: Mock
+    ) -> None:
         """Test that load_config returns riders and stages."""
         from src.lambda_handlers.discovery.load_config import handler
 
@@ -36,9 +53,7 @@ class TestLoadConfigHandler:
                 {"name": "No ZP ID", "zwiftpower_id": "", "handicap_group": "A1"},
             ]
         }
-        mock_s3.get_object.return_value = {
-            "Body": MagicMock(read=lambda: json.dumps(riders_data).encode())
-        }
+        mock_s3.get_object.side_effect = _only_riders(riders_data)
 
         # Mock secrets client
         mock_secrets = MagicMock()
@@ -80,8 +95,8 @@ class TestLoadConfigHandler:
     @patch("src.lambda_handlers.discovery.load_config.get_tour_config")
     @patch.dict("os.environ", {"DATA_BUCKET": "test-bucket"})
     def test_load_config_returns_empty_when_no_active_stages(
-        self, mock_get_tour_config, mock_get_s3
-    ):
+        self, mock_get_tour_config: Mock, mock_get_s3: Mock
+    ) -> None:
         """Test that load_config returns empty arrays when no active stages."""
         from src.lambda_handlers.discovery.load_config import handler
 
@@ -91,9 +106,7 @@ class TestLoadConfigHandler:
 
         # Mock riders data
         riders_data = {"riders": [{"name": "Rider", "zwiftpower_id": "123"}]}
-        mock_s3.get_object.return_value = {
-            "Body": MagicMock(read=lambda: json.dumps(riders_data).encode())
-        }
+        mock_s3.get_object.side_effect = _only_riders(riders_data)
 
         # Mock tour config with no active stages
         mock_tour_config = MagicMock()
@@ -111,7 +124,7 @@ class TestAggregateEventsHandler:
 
     @patch("src.lambda_handlers.discovery.aggregate_events._get_dynamodb_resource")
     @patch.dict("os.environ", {"STAGING_TABLE": "test-staging-table"})
-    def test_aggregate_events_deduplicates(self, mock_get_dynamodb):
+    def test_aggregate_events_deduplicates(self, mock_get_dynamodb: Mock) -> None:
         """Test that aggregate_events deduplicates by event_id."""
         from src.lambda_handlers.discovery.aggregate_events import handler
 
@@ -162,7 +175,7 @@ class TestAggregateEventsHandler:
 
     @patch("src.lambda_handlers.discovery.aggregate_events._get_dynamodb_resource")
     @patch.dict("os.environ", {"STAGING_TABLE": "test-staging-table"})
-    def test_aggregate_events_handles_pagination(self, mock_get_dynamodb):
+    def test_aggregate_events_handles_pagination(self, mock_get_dynamodb: Mock) -> None:
         """Test that aggregate_events handles DynamoDB pagination."""
         from src.lambda_handlers.discovery.aggregate_events import handler
 
@@ -210,8 +223,8 @@ class TestDiscoverRiderEventsHandler:
         },
     )
     def test_discover_rider_events_filters_tdz_events(
-        self, mock_client_class, mock_get_secrets, mock_get_dynamodb
-    ):
+        self, mock_client_class: Mock, mock_get_secrets: Mock, mock_get_dynamodb: Mock
+    ) -> None:
         """Test that discover_rider_events filters for TDZ events."""
         from src.lambda_handlers.discovery.discover_rider_events import handler
 
@@ -288,7 +301,7 @@ class TestDiscoverRiderEventsHandler:
             "ZWIFTPOWER_SECRET_ARN": "arn:aws:secretsmanager:test",
         },
     )
-    def test_discover_rider_events_handles_missing_rider_id(self):
+    def test_discover_rider_events_handles_missing_rider_id(self) -> None:
         """Test that handler handles missing rider ID gracefully."""
         from src.lambda_handlers.discovery.discover_rider_events import handler
 
@@ -316,8 +329,8 @@ class TestFetchEventResultsHandler:
         },
     )
     def test_fetch_event_results_stores_in_s3(
-        self, mock_client_class, mock_get_secrets, mock_get_s3
-    ):
+        self, mock_client_class: Mock, mock_get_secrets: Mock, mock_get_s3: Mock
+    ) -> None:
         """Test that fetch_event_results stores results in S3."""
         from src.lambda_handlers.discovery.fetch_event_results import handler
 
@@ -371,7 +384,7 @@ class TestFetchEventResultsHandler:
             "ZWIFTPOWER_SECRET_ARN": "arn:aws:secretsmanager:test",
         },
     )
-    def test_fetch_event_results_handles_missing_event_id(self):
+    def test_fetch_event_results_handles_missing_event_id(self) -> None:
         """Test that handler handles missing event ID gracefully."""
         from src.lambda_handlers.discovery.fetch_event_results import handler
 
@@ -391,7 +404,7 @@ class TestMergeAndProcessHandler:
     @patch("src.lambda_handlers.discovery.merge_and_process._get_secretsmanager_client")
     @patch("src.lambda_handlers.discovery.merge_and_process.RawEventStore")
     @patch("src.lambda_handlers.discovery.merge_and_process.get_tour_config")
-    @patch("src.lambda_handlers.discovery.merge_and_process.load_riders_from_s3")
+    @patch("src.lambda_handlers.discovery.merge_and_process.load_rider_registry")
     @patch.dict(
         "os.environ",
         {
@@ -402,13 +415,13 @@ class TestMergeAndProcessHandler:
     )
     def test_merge_and_process_merges_events(
         self,
-        mock_load_riders,
-        mock_get_tour_config,
-        mock_raw_store_class,
-        mock_get_secrets,
-        _mock_get_s3,
-        _mock_get_lambda,
-    ):
+        mock_load_riders: Mock,
+        mock_get_tour_config: Mock,
+        mock_raw_store_class: Mock,
+        mock_get_secrets: Mock,
+        _mock_get_s3: Mock,
+        _mock_get_lambda: Mock,
+    ) -> None:
         """Test that merge_and_process merges events to persistent store."""
         from src.lambda_handlers.discovery.merge_and_process import handler
 
@@ -453,12 +466,12 @@ class TestMergeAndProcessHandler:
         mock_raw_store.save_events.assert_called_once()
 
     @patch("src.lambda_handlers.discovery.merge_and_process.get_zwiftpower_credentials")
-    @patch("src.lambda_handlers.discovery.merge_and_process.load_riders_from_s3")
+    @patch("src.lambda_handlers.discovery.merge_and_process.load_rider_registry")
     @patch("src.lambda_handlers.discovery.merge_and_process.RawEventStore")
     @patch.dict("os.environ", {"DATA_BUCKET": "test-bucket"})
     def test_merge_and_process_handles_empty_fetched_events(
-        self, mock_raw_store_class, mock_load_riders, mock_credentials
-    ):
+        self, mock_raw_store_class: Mock, mock_load_riders: Mock, mock_credentials: Mock
+    ) -> None:
         """Test that handler handles empty fetched events list."""
         from src.lambda_handlers.discovery.merge_and_process import handler
 

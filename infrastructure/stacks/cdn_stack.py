@@ -3,6 +3,7 @@
 from aws_cdk import (
     CfnOutput,
     Duration,
+    Environment,
     Stack,
 )
 from aws_cdk import (
@@ -26,9 +27,15 @@ class CdnStack(Stack):
         construct_id: str,
         environment: str,
         website_bucket: s3.IBucket,
-        **kwargs,
+        env: Environment | None = None,
+        cross_region_references: bool | None = None,
     ) -> None:
-        super().__init__(scope, construct_id, **kwargs)
+        super().__init__(
+            scope,
+            construct_id,
+            env=env,
+            cross_region_references=cross_region_references,
+        )
 
         # Use S3BucketOrigin which handles OAC (Origin Access Control) automatically
         # This avoids cross-stack cyclic dependencies

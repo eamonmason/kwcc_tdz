@@ -4,9 +4,15 @@ import json
 import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
 
 import boto3
 from botocore.exceptions import ClientError
+
+from src.json_types import JsonObject
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3 import S3Client
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +36,7 @@ class DiscoveryCheckpoint:
 
     phase: str = "discover_riders"
     riders_processed: list[str] = field(default_factory=list)
-    events_discovered: dict[str, dict] = field(default_factory=dict)
+    events_discovered: dict[str, JsonObject] = field(default_factory=dict)
     events_fetched: list[str] = field(default_factory=list)
     last_updated: str = ""
     run_count: int = 0
@@ -39,7 +45,7 @@ class DiscoveryCheckpoint:
     stage_numbers: list[str] = field(default_factory=list)
     tour_id: str = ""
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> JsonObject:
         """Convert checkpoint to dictionary for JSON serialization."""
         return {
             "phase": self.phase,
@@ -55,7 +61,7 @@ class DiscoveryCheckpoint:
         }
 
     @classmethod
-    def from_dict(cls, data: dict) -> "DiscoveryCheckpoint":
+    def from_dict(cls, data: JsonObject) -> "DiscoveryCheckpoint":
         """Create checkpoint from dictionary."""
         return cls(
             phase=data.get("phase", "discover_riders"),
@@ -82,7 +88,7 @@ class DiscoveryCheckpoint:
         except (ValueError, TypeError):
             return False
 
-    def get_pending_riders(self, all_riders: list[dict]) -> list[dict]:
+    def get_pending_riders(self, all_riders: list[JsonObject]) -> list[JsonObject]:
         """Get riders that haven't been processed yet."""
         processed_ids = set(self.riders_processed)
         return [r for r in all_riders if r.get("id") not in processed_ids]
@@ -154,8 +160,8 @@ class CheckpointManager:
         self,
         bucket: str,
         key: str = "discovery/checkpoint.json",
-        s3_client=None,
-    ):
+        s3_client: "S3Client | None" = None,
+    ) -> None:
         """
         Initialize the checkpoint manager.
 
@@ -169,7 +175,7 @@ class CheckpointManager:
         self._s3_client = s3_client
 
     @property
-    def s3_client(self):
+    def s3_client(self) -> "S3Client":
         """Lazy-load S3 client."""
         if self._s3_client is None:
             self._s3_client = boto3.client("s3")

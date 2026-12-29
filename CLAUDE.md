@@ -2,13 +2,14 @@
 
 ## Project Overview
 
-KWCC Tour de Zwift 2026 Results System - A Python application that tracks cycling club competition results from ZwiftPower, applies handicap adjustments, and publishes standings to a static website on AWS.
+KWCC Tour de Zwift Results System - A Python application that tracks cycling club competition results from ZwiftPower, applies handicap adjustments, and publishes standings to a static website on AWS.
 
 ## Tech Stack
 
 - **Language**: Python 3.12
 - **Package Manager**: uv (use `uv run` for all Python commands)
 - **Linting**: ruff
+- **Type checking**: ty
 - **Testing**: pytest
 - **Infrastructure**: AWS CDK (Python)
 - **CI/CD**: GitHub Actions with OIDC authentication
@@ -25,6 +26,9 @@ uv sync --extra dev --extra cdk  # Both
 uv run ruff check .          # Run linter
 uv run ruff check --fix .    # Auto-fix lint issues
 uv run ruff format .         # Format code
+
+# Type checking (needs both the dev and cdk extras)
+uv run ty check
 
 # Testing
 uv run pytest tests/unit/ -v # Run unit tests
@@ -65,7 +69,7 @@ kwcc_tdz/
 ### eu-west-1 (Primary Region)
 
 - **S3 Buckets**: `kwcc-tdz-2026-data-prod` (data), `kwcc-tdz-2026-website-prod` (static site)
-- **Lambda Functions**: `kwcc-tdz-data-fetcher-prod`, `kwcc-tdz-processor-prod`
+- **Lambda Functions**: `kwcc-tdz-data-fetcher-prod`, `kwcc-tdz-results-processor-prod`
 - **CloudFront**: Distribution `E2M7BDO7EQ2UY6` with custom domain `tdz.kingstonwheelers.cc`
 - **Secrets Manager**: ZwiftPower credentials
 
@@ -75,20 +79,39 @@ kwcc_tdz/
 
 ## Data Flow
 
-1. **EventBridge** triggers `data-fetcher` Lambda hourly at :05 past each hour
+1. **EventBridge** triggers `data-fetcher` Lambda every 15 minutes, from :05 past the hour
 2. Lambda checks for event IDs in S3, or dynamically discovers them from ZwiftPower API
 3. Lambda fetches results from ZwiftPower API for all discovered events
 4. Results processed:
    - Select best result per rider (fastest raw time)
-   - Apply race penalties (60s for Stage 1 races, exclude races for Stages 2-6)
+   - Exclude races (all stages)
    - Apply time penalties (based on event start time)
    - Apply handicap adjustments
-5. Stored as JSON in S3 (`results/tdz-2026/stage_X_group_Y.json`)
+5. Stored as JSON in S3 (`results/tdz-2027/stage_X_group_Y.json`)
 6. `processor` Lambda generates static HTML from processed results
 7. Website uploaded to S3, CloudFront cache invalidated
 8. Website accessible at `https://tdz.kingstonwheelers.cc`
 
+A stage opens and closes at 16:00 UTC on a Monday. A ride that starts exactly when it closes is
+too late. A stage is fetched, and shown as provisional, until 24 hours after it closes.
+Each event's results are kept in `raw/results/{tour_id}/` for every rider, and are not
+fetched again once the event is 12 hours old. Riders added late are scored from these.
+
+### Data Fetcher Payload Options
+
+- `{"stage_override": "2"}`: process one stage
+- `{"stage_override": "all"}`: process every stage that has started. Use after changing riders or rules
+- `{"check_only": true}`: test the ZwiftPower sign-in without changing results
+
 ## Handicap System
+
+These are the default minutes, set in `src/models/handicaps.py`. To use others for a season, upload `config/{tour_id}/handicaps.json` with the minutes for all 7 groups, such as `{"A1": 10, "A2": 5, "A3": 0, "B1": 15, "B2": 10, "B3": 4, "B4": 0}`. No deployment is needed:
+
+```bash
+uv run python scripts/aws_setup.py upload-handicaps --file data/handicaps.json
+```
+
+The minutes apply to the whole season, including earlier stages, and to the table on the home page. If the file is not valid, the fetcher and processor fail and raise the alarm, and the last standings stay on the website.
 
 | Group | Handicap Added |
 |-------|----------------|
@@ -99,6 +122,30 @@ kwcc_tdz/
 | B2    | +10 minutes    |
 | B3    | +4 minutes     |
 | B4    | +0 minutes     |
+
+The handicap is added once to a rider's GC total, not for each stage.
+
+### Rider Changes
+
+`config/{tour_id}/riders.json` is applied to every stored result each time the website is generated. A change of `handicap_group` therefore applies to every stage, including earlier ones. A rider taken off the list is removed from every stage.
+
+To start a change from a later stage instead, keep `handicap_group` and add `handicap_from`, such as `"handicap_from": {"2": "B3"}`. In the CSV file, use a `Handicap Group From Stage 2` column. Then:
+
+- pages and GC standings for earlier stages keep the earlier group
+- GC after stage 2 or later uses the new handicap for the whole total, because it is added once
+- a rider who moves between Group A and Group B has all their results counted in the new group from that stage's GC
+
+The final GC is the same either way.
+
+### GC Standings
+
+- **Total**: sum of stage times (raw + penalty) plus the handicap
+- **Missed stage**: once the stage closes, the rider takes the slowest stage time in their group. Club members set it, or guests if no club member rode
+- **Open stage**: riders who have not ridden it are listed as pending and not ranked
+- **Women's GC**: the women from the Group A and B standings with the same totals, ranked again
+- **Ties**: equal times share a position. All ranking uses `rank_by_time` in `src/processor/ranking.py`, and `_ranking.js` does the same in the browser when guests are hidden
+
+The site is labelled unofficial on every page. The official results are at `tdz.kwcc.uk`.
 
 ## Penalty and Result Selection Rules
 
@@ -114,10 +161,12 @@ Example: Raw 45:10 (+1 min penalty = 46:10) beats raw 45:30 (no penalty = 45:30)
 
 ### Race vs Ride Events
 
-- **Detection**: Regex pattern `\brace\b` (case-insensitive) in event names
-- **Stage 1**: Races allowed with +60 second penalty
-- **Stages 2-6**: Races excluded entirely (only group rides count)
-- Configured per stage in `src/models/tour.py` via `Course.allow_race_events` and `Course.race_event_penalty_seconds`
+- **Detection**: "race", "races" or "racing" as a whole word in the event name (case-insensitive)
+- **Group rides**: the category letter is the route (2027: A long, B standard, C short), so only the stage's `option_letter` counts
+- **Races**: the category letter is the rider's ability, so it says nothing about the route
+- **2027**: Races are excluded from every stage (only group rides count)
+- If races are allowed for a stage, one counts only if its name contains `Course.race_name_filter`
+- Configured per stage in `src/models/tour.py` via `Course.allow_race_events`, `Course.race_event_penalty_seconds` and `Course.race_name_filter`
 
 ### Time Penalties
 
@@ -128,9 +177,10 @@ Example: Raw 45:10 (+1 min penalty = 46:10) beats raw 45:30 (no penalty = 45:30)
 
 ## S3 Config Files
 
-- `config/riders.json` - Rider registry with handicap groups
-- `config/event_ids.json` - ZwiftPower event IDs per stage (optional - system will auto-discover if missing)
-- `config/event_timestamps.json` - Event start times for penalty calculation (populated by discovery)
+- `config/{tour_id}/riders.json` - Rider registry with handicap groups
+- `config/{tour_id}/handicaps.json` - Handicap minutes for each group (optional - see Handicap System)
+- `config/{tour_id}/event_ids.json` - ZwiftPower event IDs per stage (optional - system will auto-discover if missing)
+- `config/{tour_id}/event_timestamps.json` - Event start times for penalty calculation (populated by discovery)
 
 ## Manual Result Entry
 
@@ -140,37 +190,33 @@ For riders who haven't opted into ZwiftPower data sharing (at my.zwift.com/profi
 
 ```
 s3://kwcc-tdz-2026-data-prod/results/
-├── tdz-2026/           # Automatic results from ZwiftPower
+├── tdz-2027/           # Automatic results from ZwiftPower
 │   └── stage_X_group_Y.json
 └── manual/             # Manual result overrides
-    └── stage_X_group_Y.json
+    └── tdz-2027/       # One folder per tour
+        └── stage_X_group_Y.json
 ```
 
 ### Manual Entry Format
 
-Create a JSON file matching the StageResult model:
+Create a JSON list. Only `rider_id` and `raw_time_seconds` are needed for a rider in `riders.json`:
 
 ```json
 [
   {
-    "rider_name": "Laura McMullen",
     "rider_id": "12345",
-    "stage_number": 1,
-    "race_group": "B",
-    "handicap_group": "B3",
     "raw_time_seconds": 2850,
-    "handicap_seconds": 240,
-    "penalty_seconds": 0,
-    "penalty_reason": "",
-    "raw_position": 1,
-    "is_provisional": false,
+    "penalty_seconds": 60,
+    "penalty_reason": "Monday 17:00 UTC event",
     "event_id": "manual:strava:123456",
-    "timestamp": "2026-01-13T17:00:00Z",
-    "guest": false,
-    "gender": "F"
+    "timestamp": "2027-01-18T17:00:00Z"
   }
 ]
 ```
+
+- The rider's name, group, handicap, guest status and gender come from `riders.json`. For a rider not in it, also give `rider_name` and `handicap_group`, and `gender` and `guest` if they apply
+- Enter any penalty yourself. It is not worked out from `timestamp`
+- An entry that cannot be used is left out. The website is still updated, then the processor fails with the file and entry number, which raises the alarm
 
 ### Adding a Manual Result
 
@@ -178,14 +224,14 @@ Create a JSON file matching the StageResult model:
 # 1. Create JSON file with result data
 # 2. Upload to S3
 AWS_PROFILE=personal aws s3 cp /tmp/manual_result.json \
-  s3://kwcc-tdz-2026-data-prod/results/manual/stage_1_group_B.json
+  s3://kwcc-tdz-2026-data-prod/results/manual/tdz-2027/stage_3_group_B.json
 
 # 3. Trigger processor to regenerate website
 AWS_PROFILE=personal aws lambda invoke --region eu-west-1 \
-  --function-name kwcc-tdz-processor-prod --payload '{}' /tmp/output.json
+  --function-name kwcc-tdz-results-processor-prod --payload '{}' /tmp/output.json
 ```
 
-Manual results take precedence over automatic results for the same rider_id.
+Manual results take precedence over automatic results for the same rider_id, whichever group file they are in.
 
 ## Dynamic Event Discovery
 
@@ -203,12 +249,21 @@ When `event_ids.json` is empty or missing for a stage:
 
 Discovery is fully automated - no manual configuration required for new stages.
 
+## Type Hints
+
+- Every function needs type hints, including tests and scripts. ruff (`ANN`) checks that they are there and ty checks that they are right
+- Stage numbers are always text (`"1a"`, `"2"`), never integers
+- Use `JsonObject` from `src/json_types.py` for JSON from a feed or a file. Convert it to a model as early as possible
+- Get AWS clients from `src/aws_clients.py`
+- Fix a type error rather than ignoring it. The only `ty: ignore` comments are in `infrastructure/`, for a known fault in CDK's own types
+
 ## Pre-commit Hooks
 
-Hooks run automatically on commit (lint/format) and push (pytest):
+Hooks run automatically on commit (lint, format and types) and push (pytest):
 
 - ruff linting with auto-fix
 - ruff formatting
+- ty type checking
 - pytest unit tests (on push only)
 - Large file check, YAML validation, trailing whitespace
 
@@ -221,7 +276,7 @@ Local scripts exist for development and testing without AWS:
 cp .env.example .env
 # Edit .env with your ZWIFTPOWER_USERNAME and ZWIFTPOWER_PASSWORD
 
-# 2. Configure event IDs (one-time setup)
+# 2. Configure event IDs (one-time setup). Use 1 for both 1a and 1b, which share events
 uv run python scripts/fetch_zwiftpower.py --show-config
 uv run python scripts/fetch_zwiftpower.py --add-event 1 <EVENT_ID>
 
@@ -241,7 +296,7 @@ The project supports multiple environments via CDK context:
 
 | Environment | Branch | Domain | Schedule | Secrets |
 |-------------|--------|--------|----------|---------|
-| `prod` | `main` | `tdz.kingstonwheelers.cc` | Hourly at :05 | Own secret |
+| `prod` | `main` | `tdz.kingstonwheelers.cc` | Every 15 minutes | Own secret |
 | `ci` | `develop` | `ci-tdz.kingstonwheelers.cc` | Manual only | Shares prod |
 
 ### CDK Commands for Different Environments
@@ -291,7 +346,7 @@ AWS_PROFILE=personal aws lambda invoke --region eu-west-1 \
 
 Workflow runs on push to `main` or `develop`:
 
-1. **Lint job**: ruff check and format (all branches)
+1. **Lint job**: ruff check and format, and ty (all branches)
 2. **Test job**: pytest with coverage (all branches)
 3. **Deploy-prod job**: CDK deploy to production (main branch only)
 4. **Deploy-ci job**: CDK deploy to CI environment (develop branch only)

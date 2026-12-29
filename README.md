@@ -13,7 +13,7 @@ A Python-based web application to track KWCC cycling club's internal Tour de Zwi
 - **GC Calculations**: Computes stage results and GC (General Classification) standings
 - **Women's GC**: Separate overall classification combining women riders from Groups A and B
 - **Static Website**: Generates and hosts results on AWS S3 with CloudFront CDN
-- **Automated Updates**: Cron-based hourly updates at :05 past each hour
+- **Automated Updates**: Updates every 15 minutes, from :05 past the hour
 - **Multi-Year Support**: Handles multiple tour years (e.g., TdZ 2026, TdZ 2027)
 
 ### Known Limitations
@@ -21,6 +21,8 @@ A Python-based web application to track KWCC cycling club's internal Tour de Zwi
 - **Rider Avatars**: ZwiftPower profile images cannot be automatically downloaded due to access restrictions on their CDN (HTTP 403). The website templates include avatar placeholders that will hide gracefully if images are unavailable.
 
 ## Handicap System
+
+These are the default minutes. They can be changed for each season without a deployment. See step 5 of `docs/LAUNCH_2027.md`.
 
 ### Group A
 
@@ -59,8 +61,7 @@ When a rider has multiple results for a stage:
 The system distinguishes between race events and group rides:
 
 - **Race Detection**: Uses regex pattern `\brace\b` (case-insensitive) on event names
-- **Stage 1**: Race events allowed with 60-second penalty
-- **Stages 2-6**: Race events excluded entirely (only group rides count)
+- **2027**: Race events excluded from every stage (only group rides count)
 
 ### Time Penalties
 
@@ -72,9 +73,12 @@ Stages can have configurable time penalties for events starting at specific time
 
 ## GC Rules
 
-- Riders must complete ALL stages to appear in GC standings
-- Stage results show all riders who completed that stage
-- GC standings only show riders with 100% stage completion
+- A stage time is the raw time plus any penalty
+- A rider's total is their stage times plus their handicap. The handicap is added once, not for each stage
+- A rider who misses a closed stage takes the slowest stage time in their group (A or B). Nobody is eliminated
+- Club members set that time. A guest sets it only if no club member rode the stage
+- While a stage is open, riders who have not ridden it are listed as "To ride" and are not ranked
+- Riders with equal times share a position
 
 ## Women's GC
 
@@ -82,7 +86,7 @@ The system calculates a separate Women's General Classification alongside the st
 
 - **Combined Groups**: Women riders from both Group A and Group B compete together in Women's GC
 - **Filtering**: Results are filtered by gender (`gender == "F"` in rider data)
-- **Same Rules**: Women's GC follows the same completion rules as standard GC (must complete all stages)
+- **Same Rules**: Women's GC uses the same totals as the Group A and B standings, so a missed stage takes the slowest time of the whole group
 - **Display**:
   - Top 10 shown on home page with link to full standings
   - Complete Women's GC standings shown on GC page for each stage
@@ -96,12 +100,12 @@ This allows women riders to compete within their own classification while still 
 ### Data Flow
 
 1. **Event Discovery** (automated or manual):
-   - Lambda checks S3 for configured event IDs (`config/event_ids.json`)
+   - Lambda checks S3 for configured event IDs (`config/{tour_id}/event_ids.json`)
    - If not found, dynamically discovers events from ZwiftPower API
    - Searches for matching stage events by date and route name
 
 2. **Result Fetching**:
-   - Triggered hourly by EventBridge cron schedule (`:05` past each hour)
+   - Triggered every 15 minutes by EventBridge
    - Fetches results for all discovered events
    - Filters to KWCC riders using `config/riders.json`
 
@@ -121,7 +125,7 @@ This allows women riders to compete within their own classification while still 
 
 The system can operate in two modes:
 
-1. **Manual Configuration**: Event IDs stored in S3 (`config/event_ids.json`)
+1. **Manual Configuration**: Event IDs stored in S3 (`config/{tour_id}/event_ids.json`)
 2. **Dynamic Discovery**: Automatically searches ZwiftPower API when no IDs configured
    - Searches for "Tour de Zwift" events
    - Filters by stage number and date range
@@ -130,7 +134,7 @@ The system can operate in two modes:
 
 ### Automation
 
-- **EventBridge Schedule**: `cron(5 * * * ? *)` - runs at :05 past every hour
+- **EventBridge Schedule**: `cron(5/15 * * * ? *)` - runs every 15 minutes from :05
 - **Lambda Functions**:
   - `kwcc-tdz-data-fetcher-prod`: Fetches and processes results
   - `kwcc-tdz-results-processor-prod`: Generates website
@@ -151,13 +155,17 @@ The system can operate in two modes:
 
 ```bash
 # Install dependencies
-uv sync
+uv sync --extra dev
 
 # Run tests
 uv run pytest
 
 # Run linting
 uv run ruff check .
+
+# Check types
+uv sync --extra dev --extra cdk
+uv run ty check
 ```
 
 ### Project Structure

@@ -1,11 +1,16 @@
 """Tour de Zwift stage configuration."""
 
 import re
-from datetime import UTC, date, datetime, time
+from collections.abc import Mapping, Sequence
+from datetime import UTC, date, datetime, time, timedelta
 
 from pydantic import BaseModel, Field, computed_field
 
 from src.models.penalty import PenaltyEvent
+
+# Keep fetching a stage for this long after it closes, so that results from its
+# last events are not lost
+CAPTURE_GRACE = timedelta(hours=24)
 
 
 class Course(BaseModel):
@@ -47,6 +52,12 @@ class Course(BaseModel):
         description="Optional mapping of event_id -> event_name for race detection",
     )
 
+    race_name_filter: str | None = Field(
+        default=None,
+        description="Text a Race event's name must contain to be on this course, "
+        "for example 'race (short)'. Case insensitive.",
+    )
+
     @property
     def has_penalties(self) -> bool:
         """Check if this course has any penalty events."""
@@ -56,7 +67,7 @@ class Course(BaseModel):
         """
         Determine if an event is a Race (vs Ride).
 
-        Races have "race" as a standalone word in their name (case insensitive).
+        Races have "race", "races" or "racing" in their name (case insensitive).
         Group Rides are on the hour and are the intended events.
 
         Args:
@@ -72,10 +83,24 @@ class Course(BaseModel):
         if not name:
             return False
 
-        # Use word boundary regex to match "race" as a standalone word
+        # Use word boundary regex to match whole words only
         # This automatically excludes "trace", "brace", etc.
         # \b = word boundary, re.IGNORECASE = case insensitive
-        return bool(re.search(r"\brace\b", name, re.IGNORECASE))
+        return bool(re.search(r"\brac(e|es|ing)\b", name, re.IGNORECASE))
+
+    def accepts_event(self, event_id: str, event_name: str | None = None) -> bool:
+        """
+        Check whether results from an event can count for this course.
+
+        Group rides always can. Races use category letters for ability, not
+        route, so a race counts only if its name shows it is on this course.
+        """
+        if not self.is_race_event(event_id, event_name):
+            return True
+        if not self.allow_race_events:
+            return False
+        name = event_name or self.event_names.get(event_id, "")
+        return (self.race_name_filter or "").lower() in name.lower()
 
     def get_race_penalty(self, event_id: str, event_name: str | None = None) -> int:
         """
@@ -119,7 +144,7 @@ class Stage(BaseModel):
 
     number: str = Field(
         ...,
-        pattern=r"^[1-6](\.[12])?$",
+        pattern=r"^[1-6](\.[12]|[ab])?$",
         description="Stage number (e.g., '1', '3.1', '3.2')",
     )
     name: str = Field(..., description="World/location name")
@@ -128,7 +153,9 @@ class Stage(BaseModel):
     )
     # Use datetime for precise stage boundaries (events start/end at specific times)
     start_datetime: datetime = Field(..., description="First event start time (UTC)")
-    end_datetime: datetime = Field(..., description="Last event end time (UTC)")
+    end_datetime: datetime = Field(
+        ..., description="When the stage closes (UTC). A ride starting then is too late"
+    )
     # Event name patterns for discovery (e.g., ["stage 3"] for both 3.1 and 3.2)
     event_search_patterns: list[str] = Field(
         default_factory=list,
@@ -147,13 +174,18 @@ class Stage(BaseModel):
     def is_active(self) -> bool:
         """Check if stage is currently active."""
         now = datetime.now(UTC)
-        return self.start_datetime <= now <= self.end_datetime
+        return self.start_datetime <= now < self.end_datetime
 
     @property
     def is_complete(self) -> bool:
         """Check if stage has ended."""
         now = datetime.now(UTC)
-        return now > self.end_datetime
+        return now >= self.end_datetime
+
+    @property
+    def is_final(self) -> bool:
+        """Check if the stage has closed and its last results are captured."""
+        return datetime.now(UTC) > self.end_datetime + CAPTURE_GRACE
 
     @property
     def is_upcoming(self) -> bool:
@@ -221,6 +253,22 @@ class Stage(BaseModel):
         if self.courses:
             return self.courses[0].elevation_m
         return self.elevation_m or 0
+
+    def is_selected_by(self, number: str) -> bool:
+        """Check a stage number, where "1" means every part of stage 1."""
+        return number in (self.number, self.number[0])
+
+    def get_configured_events(
+        self, event_ids: Mapping[str, Sequence[str | int]]
+    ) -> list[str]:
+        """
+        Get this stage's event IDs from event_ids.json.
+
+        Stages such as 1a and 1b can share one list, under "1". IDs can be written
+        with or without quotes.
+        """
+        found = event_ids.get(self.number) or event_ids.get(self.number[0]) or []
+        return [str(event_id) for event_id in found]
 
     def get_course_for_event(self, event_id: str) -> Course | None:
         """Find which course an event_id belongs to."""
@@ -298,166 +346,104 @@ DEFAULT_COURSE_PENALTY_EVENTS: list[PenaltyEvent] = [
 
 
 # Stage order and total stages constants
-STAGE_ORDER: list[str] = ["1", "2", "3.1", "3.2", "4", "5", "6"]
+STAGE_ORDER: list[str] = ["1a", "1b", "2", "3", "4", "5", "6"]
 TOTAL_STAGES: int = 7
 
 
-# Tour de Zwift 2026 stage configuration
-# Each stage starts at 5pm UTC on start day and ends at 4:59pm UTC on transition day
-# (last events finish around 4pm, next stage starts at 5pm same day)
+def _stage_2027(
+    number: str,
+    world: str,
+    route: str,
+    zwiftinsider_slug: str,
+    distance_km: float,
+    elevation_m: int,
+    option_letter: str,
+    opens: date,
+) -> Stage:
+    """Build a 2027 stage, open from 16:00 UTC on a Monday for one week."""
+    zwift_stage = number[0]
+    start = datetime.combine(opens, time(16, 0), tzinfo=UTC)
+    return Stage(
+        number=number,
+        name=world,
+        courses=[
+            Course(
+                route=route,
+                distance_km=distance_km,
+                elevation_m=elevation_m,
+                option_letter=option_letter,
+                zwiftinsider_url=f"https://zwiftinsider.com/route/{zwiftinsider_slug}/",
+                zwiftpower_search_url=(
+                    "https://zwiftpower.com/events.php"
+                    f"?search=tour+de+zwift+stage+{zwift_stage}"
+                ),
+                penalty_events=DEFAULT_COURSE_PENALTY_EVENTS,
+            )
+        ],
+        start_datetime=start,
+        end_datetime=start + timedelta(days=7),
+        event_search_patterns=[f"stage {zwift_stage}"],
+    )
+
+
+# Tour de Zwift 2027 stage configuration
+# In group rides the category letter is the route: A long, B standard, C short.
+# Stages 1a and 1b are different routes in the same Zwift stage.
+# Races do not count for any stage.
 TOUR_STAGES: list[Stage] = [
-    Stage(
-        number="1",
-        name="Makuri Islands",
-        courses=[
-            Course(
-                route="Turf N Surf",
-                distance_km=24.7,
-                elevation_m=198,
-                option_letter="C",
-                zwiftinsider_url="https://zwiftinsider.com/route/turf-n-surf/",
-                zwiftpower_search_url="https://zwiftpower.com/events.php?search=tour+de+zwift+stage+1",
-                penalty_events=DEFAULT_COURSE_PENALTY_EVENTS,
-                allow_race_events=True,  # Stage 1: Races allowed with 1 min penalty
-                race_event_penalty_seconds=60,  # 1 minute penalty for Race events
-            ),
-        ],
-        start_datetime=datetime(2026, 1, 5, 17, 0, tzinfo=UTC),  # 5pm UTC
-        end_datetime=datetime(2026, 1, 12, 16, 59, tzinfo=UTC),  # 4:59pm UTC
-        event_search_patterns=["stage 1"],
+    _stage_2027(
+        "1a", "Watopia", "Figure 8", "figure-8", 30.2, 254, "B", date(2027, 1, 4)
     ),
-    Stage(
-        number="2",
-        name="France",
-        courses=[
-            Course(
-                route="Hell of the North",
-                distance_km=20.1,
-                elevation_m=241,
-                option_letter="C",
-                zwiftinsider_url="https://zwiftinsider.com/route/hell-of-the-north/",
-                zwiftpower_search_url="https://zwiftpower.com/events.php?search=tour+de+zwift+stage+2",
-                penalty_events=DEFAULT_COURSE_PENALTY_EVENTS,
-            ),
-        ],
-        start_datetime=datetime(2026, 1, 12, 17, 0, tzinfo=UTC),
-        end_datetime=datetime(2026, 1, 19, 16, 59, tzinfo=UTC),
-        event_search_patterns=["stage 2"],
+    _stage_2027(
+        "1b",
+        "Watopia",
+        "Tempus Fugit",
+        "tempus-fugit",
+        19.7,
+        34,
+        "C",
+        date(2027, 1, 4),
     ),
-    Stage(
-        number="3.1",
-        name="Yorkshire",
-        courses=[
-            Course(
-                route="Yorkshire Double Loop",
-                distance_km=31.2,
-                elevation_m=352,
-                option_letter="B",
-                zwiftinsider_url="https://zwiftinsider.com/route/yorkshire-double-loop/",
-                zwiftpower_search_url="https://zwiftpower.com/events.php?search=tour+de+zwift+stage+3",
-                penalty_events=[],  # No penalties for this course
-            ),
-        ],
-        start_datetime=datetime(2026, 1, 19, 17, 0, tzinfo=UTC),
-        end_datetime=datetime(2026, 1, 26, 16, 59, tzinfo=UTC),
-        event_search_patterns=["stage 3"],  # Both 3.1 and 3.2 share "stage 3" events
+    _stage_2027(
+        "2",
+        "Richmond",
+        "Libby Hill After Party",
+        "libby-hill-after-party",
+        33.1,
+        161,
+        "B",
+        date(2027, 1, 11),
     ),
-    Stage(
-        number="3.2",
-        name="Scotland",
-        courses=[
-            Course(
-                route="BRAE-k Fast",
-                distance_km=22.1,
-                elevation_m=243,
-                option_letter="C",
-                zwiftinsider_url="https://zwiftinsider.com/route/brae-k-fast/",
-                zwiftpower_search_url="https://zwiftpower.com/events.php?search=tour+de+zwift+stage+3",
-                penalty_events=[],  # No penalties for this course
-            ),
-        ],
-        start_datetime=datetime(2026, 1, 19, 17, 0, tzinfo=UTC),
-        end_datetime=datetime(2026, 1, 26, 16, 59, tzinfo=UTC),
-        event_search_patterns=["stage 3"],  # Both 3.1 and 3.2 share "stage 3" events
+    _stage_2027(
+        "3",
+        "Makuri Islands",
+        "Turf N Surf",
+        "turf-n-surf",
+        24.7,
+        196,
+        "C",
+        date(2027, 1, 18),
     ),
-    Stage(
-        number="4",
-        name="London",
-        courses=[
-            Course(
-                route="Triple Loops",
-                distance_km=20.9,
-                elevation_m=223,
-                option_letter="A",
-                zwiftinsider_url="https://zwiftinsider.com/route/triple-loops/",
-                zwiftpower_search_url="https://zwiftpower.com/events.php?search=tour+de+zwift+stage+4",
-                penalty_events=DEFAULT_COURSE_PENALTY_EVENTS,
-            ),
-        ],
-        start_datetime=datetime(2026, 1, 26, 17, 0, tzinfo=UTC),
-        end_datetime=datetime(2026, 2, 2, 16, 59, tzinfo=UTC),
-        event_search_patterns=["stage 4"],
+    _stage_2027(
+        "4",
+        "Watopia",
+        "Climber's Gambit",
+        "climbers-gambit",
+        27.8,
+        670,
+        "B",
+        date(2027, 1, 25),
     ),
-    Stage(
-        number="5",
-        name="Watopia",
-        courses=[
-            Course(
-                route="Glyph Heights",
-                distance_km=19.3,
-                elevation_m=157,
-                option_letter="B",
-                zwiftinsider_url="https://zwiftinsider.com/route/glyph-heights/",
-                zwiftpower_search_url="https://zwiftpower.com/events.php?search=tour+de+zwift+stage+5",
-                penalty_events=[
-                    PenaltyEvent(
-                        event_time_utc=time(17, 0),  # 5pm UTC
-                        day_of_week=0,  # Monday
-                        penalty_seconds=60,  # 1 minute
-                        description="Monday 5pm UTC - 1 min penalty",
-                    ),
-                    PenaltyEvent(
-                        event_time_utc=time(18, 0),  # 6pm UTC
-                        day_of_week=0,  # Monday
-                        penalty_seconds=60,  # 1 minute
-                        description="Monday 6pm UTC - 1 min penalty",
-                    ),
-                    PenaltyEvent(
-                        event_time_utc=time(17, 0),  # 5pm UTC
-                        day_of_week=1,  # Tuesday
-                        penalty_seconds=60,  # 1 minute
-                        description="Tuesday 5pm UTC - 1 min penalty",
-                    ),
-                    PenaltyEvent(
-                        event_time_utc=time(18, 0),  # 6pm UTC
-                        day_of_week=1,  # Tuesday
-                        penalty_seconds=60,  # 1 minute
-                        description="Tuesday 6pm UTC - 1 min penalty",
-                    ),
-                ],
-            ),
-        ],
-        start_datetime=datetime(2026, 2, 2, 17, 0, tzinfo=UTC),
-        end_datetime=datetime(2026, 2, 9, 16, 59, tzinfo=UTC),
-        event_search_patterns=["stage 5"],
-    ),
-    Stage(
-        number="6",
-        name="New York",
-        courses=[
-            Course(
-                route="The Greenway",
-                distance_km=36.2,
-                elevation_m=290,
-                option_letter="A",
-                zwiftinsider_url="https://zwiftinsider.com/route/the-greenway/",
-                zwiftpower_search_url="https://zwiftpower.com/events.php?search=tour+de+zwift+stage+6",
-                penalty_events=DEFAULT_COURSE_PENALTY_EVENTS,
-            ),
-        ],
-        start_datetime=datetime(2026, 2, 9, 17, 0, tzinfo=UTC),
-        end_datetime=datetime(2026, 2, 16, 16, 59, tzinfo=UTC),
-        event_search_patterns=["stage 6"],
+    _stage_2027("5", "France", "R.G.V.", "rgv", 24.9, 133, "C", date(2027, 2, 1)),
+    _stage_2027(
+        "6",
+        "Watopia",
+        "Three Little Sisters",
+        "three-little-sisters",
+        38.4,
+        437,
+        "A",
+        date(2027, 2, 8),
     ),
 ]
 
@@ -465,12 +451,12 @@ TOUR_STAGES: list[Stage] = [
 class TourConfig(BaseModel):
     """Tour de Zwift configuration."""
 
-    tour_id: str = Field(default="tdz-2026", description="Unique tour identifier")
-    year: int = Field(default=2026, ge=2020, description="Tour year")
-    name: str = Field(default="Tour de Zwift 2026")
+    tour_id: str = Field(default="tdz-2027", description="Unique tour identifier")
+    year: int = Field(default=2027, ge=2020, description="Tour year")
+    name: str = Field(default="Tour de Zwift 2027")
     stages: list[Stage] = Field(default_factory=lambda: TOUR_STAGES.copy())
-    makeup_week_start: date = Field(default=date(2026, 2, 16))
-    makeup_week_end: date = Field(default=date(2026, 2, 22))
+    makeup_week_start: date = Field(default=date(2027, 2, 15))
+    makeup_week_end: date = Field(default=date(2027, 2, 21))
     is_archived: bool = Field(default=False, description="Whether tour is archived")
 
     @computed_field
@@ -512,6 +498,21 @@ class TourConfig(BaseModel):
     def current_stages(self) -> list[Stage]:
         """Get all currently active stages (for concurrent stages like 3.1 and 3.2)."""
         return [s for s in self.stages if s.is_active]
+
+    @property
+    def capture_stages(self) -> list[Stage]:
+        """Get stages to fetch: active ones, and those that have just closed."""
+        now = datetime.now(UTC)
+        return [
+            s
+            for s in self.stages
+            if s.start_datetime <= now <= s.end_datetime + CAPTURE_GRACE
+        ]
+
+    @property
+    def is_final(self) -> bool:
+        """Check if every stage has closed and its last results are captured."""
+        return all(s.is_final for s in self.stages)
 
     @property
     def completed_stages(self) -> list[Stage]:
@@ -586,8 +587,8 @@ class TourRegistry(BaseModel):
         self.tours.sort(key=lambda t: t.year, reverse=True)
 
 
-# Default registry with TdZ 2026
+# Default registry with TdZ 2027
 DEFAULT_TOUR_REGISTRY = TourRegistry(
     tours=[TourConfig()],
-    default_tour_id="tdz-2026",
+    default_tour_id="tdz-2027",
 )

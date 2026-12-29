@@ -16,7 +16,7 @@ from src.discovery.checkpoint import (
 class TestDiscoveryCheckpoint:
     """Tests for DiscoveryCheckpoint dataclass."""
 
-    def test_default_values(self):
+    def test_default_values(self) -> None:
         """Test that checkpoint initializes with correct defaults."""
         checkpoint = DiscoveryCheckpoint()
 
@@ -31,7 +31,7 @@ class TestDiscoveryCheckpoint:
         assert checkpoint.stage_numbers == []
         assert checkpoint.tour_id == ""
 
-    def test_to_dict(self):
+    def test_to_dict(self) -> None:
         """Test conversion to dictionary."""
         checkpoint = DiscoveryCheckpoint(
             phase="fetch_results",
@@ -49,7 +49,7 @@ class TestDiscoveryCheckpoint:
         assert result["events_fetched"] == ["event1"]
         assert result["run_count"] == 2
 
-    def test_from_dict(self):
+    def test_from_dict(self) -> None:
         """Test creation from dictionary."""
         data = {
             "phase": "complete",
@@ -73,7 +73,7 @@ class TestDiscoveryCheckpoint:
         assert checkpoint.stage_numbers == ["1", "2"]
         assert checkpoint.tour_id == "tdz-2026"
 
-    def test_from_dict_with_missing_fields(self):
+    def test_from_dict_with_missing_fields(self) -> None:
         """Test creation from dictionary with missing fields uses defaults."""
         data = {"phase": "fetch_results"}
 
@@ -83,13 +83,13 @@ class TestDiscoveryCheckpoint:
         assert checkpoint.riders_processed == []
         assert checkpoint.events_discovered == {}
 
-    def test_is_expired_returns_false_when_not_completed(self):
+    def test_is_expired_returns_false_when_not_completed(self) -> None:
         """Test that incomplete checkpoints are not expired."""
         checkpoint = DiscoveryCheckpoint(phase="discover_riders")
 
         assert checkpoint.is_expired() is False
 
-    def test_is_expired_returns_false_when_within_ttl(self):
+    def test_is_expired_returns_false_when_within_ttl(self) -> None:
         """Test that recently completed checkpoints are not expired."""
         completed_time = datetime.now(UTC) - timedelta(hours=1)
         checkpoint = DiscoveryCheckpoint(
@@ -99,7 +99,7 @@ class TestDiscoveryCheckpoint:
 
         assert checkpoint.is_expired() is False
 
-    def test_is_expired_returns_true_when_past_ttl(self):
+    def test_is_expired_returns_true_when_past_ttl(self) -> None:
         """Test that old completed checkpoints are expired."""
         completed_time = datetime.now(UTC) - timedelta(hours=CHECKPOINT_TTL_HOURS + 1)
         checkpoint = DiscoveryCheckpoint(
@@ -109,7 +109,7 @@ class TestDiscoveryCheckpoint:
 
         assert checkpoint.is_expired() is True
 
-    def test_get_pending_riders(self):
+    def test_get_pending_riders(self) -> None:
         """Test getting riders not yet processed."""
         checkpoint = DiscoveryCheckpoint(
             riders_processed=["123", "456"],
@@ -126,7 +126,7 @@ class TestDiscoveryCheckpoint:
         assert len(pending) == 1
         assert pending[0]["id"] == "789"
 
-    def test_get_pending_events(self):
+    def test_get_pending_events(self) -> None:
         """Test getting events not yet fetched."""
         checkpoint = DiscoveryCheckpoint(
             events_discovered={
@@ -144,7 +144,7 @@ class TestDiscoveryCheckpoint:
         assert "e3" in pending
         assert "e1" not in pending
 
-    def test_mark_rider_processed(self):
+    def test_mark_rider_processed(self) -> None:
         """Test marking a rider as processed."""
         checkpoint = DiscoveryCheckpoint()
 
@@ -154,7 +154,7 @@ class TestDiscoveryCheckpoint:
 
         assert checkpoint.riders_processed == ["123", "456"]
 
-    def test_add_discovered_event(self):
+    def test_add_discovered_event(self) -> None:
         """Test adding a discovered event."""
         checkpoint = DiscoveryCheckpoint()
 
@@ -172,7 +172,7 @@ class TestDiscoveryCheckpoint:
         assert checkpoint.events_discovered["e1"]["timestamp"] == 1736700000
         assert checkpoint.events_discovered["e1"]["stage_numbers"] == ["1"]
 
-    def test_add_discovered_event_aggregates_stages(self):
+    def test_add_discovered_event_aggregates_stages(self) -> None:
         """Test that adding the same event for different stages aggregates."""
         checkpoint = DiscoveryCheckpoint()
 
@@ -191,7 +191,7 @@ class TestDiscoveryCheckpoint:
 
         assert checkpoint.events_discovered["e1"]["stage_numbers"] == ["3.1", "3.2"]
 
-    def test_mark_event_fetched(self):
+    def test_mark_event_fetched(self) -> None:
         """Test marking an event as fetched."""
         checkpoint = DiscoveryCheckpoint()
 
@@ -201,7 +201,7 @@ class TestDiscoveryCheckpoint:
 
         assert checkpoint.events_fetched == ["e1", "e2"]
 
-    def test_update_timestamp(self):
+    def test_update_timestamp(self) -> None:
         """Test updating the last_updated timestamp."""
         checkpoint = DiscoveryCheckpoint()
 
@@ -211,7 +211,7 @@ class TestDiscoveryCheckpoint:
         # Verify it's a valid ISO timestamp
         datetime.fromisoformat(checkpoint.last_updated)
 
-    def test_increment_run_count(self):
+    def test_increment_run_count(self) -> None:
         """Test incrementing the run counter."""
         checkpoint = DiscoveryCheckpoint()
 
@@ -222,7 +222,7 @@ class TestDiscoveryCheckpoint:
         checkpoint.increment_run_count()
         assert checkpoint.run_count == 2
 
-    def test_mark_complete(self):
+    def test_mark_complete(self) -> None:
         """Test marking the checkpoint as complete."""
         checkpoint = DiscoveryCheckpoint(phase="fetch_results")
 
@@ -235,7 +235,7 @@ class TestDiscoveryCheckpoint:
 class TestCheckpointManager:
     """Tests for CheckpointManager class."""
 
-    def test_load_returns_new_checkpoint_when_not_exists(self):
+    def test_load_returns_new_checkpoint_when_not_exists(self) -> None:
         """Test that load returns new checkpoint when none exists."""
         mock_s3 = MagicMock()
         mock_s3.get_object.side_effect = ClientError(
@@ -250,7 +250,7 @@ class TestCheckpointManager:
         assert checkpoint.phase == "discover_riders"
         assert checkpoint.run_count == 0
 
-    def test_load_returns_existing_checkpoint(self):
+    def test_load_returns_existing_checkpoint(self) -> None:
         """Test that load returns existing checkpoint from S3."""
         checkpoint_data = {
             "phase": "fetch_results",
@@ -280,7 +280,7 @@ class TestCheckpointManager:
         assert checkpoint.riders_processed == ["123"]
         assert checkpoint.run_count == 3
 
-    def test_load_returns_new_checkpoint_when_expired(self):
+    def test_load_returns_new_checkpoint_when_expired(self) -> None:
         """Test that load returns new checkpoint when existing is expired."""
         completed_time = datetime.now(UTC) - timedelta(hours=CHECKPOINT_TTL_HOURS + 1)
         checkpoint_data = {
@@ -311,7 +311,7 @@ class TestCheckpointManager:
         assert checkpoint.phase == "discover_riders"
         assert checkpoint.run_count == 0
 
-    def test_save_writes_to_s3(self):
+    def test_save_writes_to_s3(self) -> None:
         """Test that save writes checkpoint to S3."""
         mock_s3 = MagicMock()
         manager = CheckpointManager("test-bucket", s3_client=mock_s3)
@@ -335,7 +335,7 @@ class TestCheckpointManager:
         assert saved_data["riders_processed"] == ["123"]
         assert saved_data["last_updated"] != ""  # Should be updated
 
-    def test_save_updates_timestamp(self):
+    def test_save_updates_timestamp(self) -> None:
         """Test that save updates the last_updated timestamp."""
         mock_s3 = MagicMock()
         manager = CheckpointManager("test-bucket", s3_client=mock_s3)
@@ -348,7 +348,7 @@ class TestCheckpointManager:
         saved_data = json.loads(call_kwargs["Body"])
         assert saved_data["last_updated"] != "old-timestamp"
 
-    def test_clear_deletes_from_s3(self):
+    def test_clear_deletes_from_s3(self) -> None:
         """Test that clear deletes checkpoint from S3."""
         mock_s3 = MagicMock()
         manager = CheckpointManager("test-bucket", s3_client=mock_s3)
@@ -360,7 +360,7 @@ class TestCheckpointManager:
             Key="discovery/checkpoint.json",
         )
 
-    def test_clear_handles_missing_checkpoint(self):
+    def test_clear_handles_missing_checkpoint(self) -> None:
         """Test that clear handles missing checkpoint gracefully."""
         mock_s3 = MagicMock()
         mock_s3.delete_object.side_effect = ClientError(
@@ -373,7 +373,7 @@ class TestCheckpointManager:
         # Should not raise
         manager.clear()
 
-    def test_exists_returns_true_when_checkpoint_exists(self):
+    def test_exists_returns_true_when_checkpoint_exists(self) -> None:
         """Test that exists returns True when checkpoint exists."""
         mock_s3 = MagicMock()
         manager = CheckpointManager("test-bucket", s3_client=mock_s3)
@@ -383,7 +383,7 @@ class TestCheckpointManager:
         assert result is True
         mock_s3.head_object.assert_called_once()
 
-    def test_exists_returns_false_when_checkpoint_missing(self):
+    def test_exists_returns_false_when_checkpoint_missing(self) -> None:
         """Test that exists returns False when checkpoint is missing."""
         mock_s3 = MagicMock()
         mock_s3.head_object.side_effect = ClientError(
@@ -397,7 +397,7 @@ class TestCheckpointManager:
 
         assert result is False
 
-    def test_custom_key(self):
+    def test_custom_key(self) -> None:
         """Test using a custom S3 key."""
         mock_s3 = MagicMock()
         mock_s3.get_object.side_effect = ClientError(

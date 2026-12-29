@@ -11,7 +11,7 @@ class GCStanding(BaseModel):
     rider_name: str = Field(..., description="Rider display name")
     rider_id: str = Field(..., description="ZwiftPower user ID")
     race_group: str = Field(..., pattern=r"^([AB]|Women)$")
-    handicap_group: str = Field(..., pattern=r"^[AB][1-4]$")
+    handicap_group: str = Field(..., pattern=r"^(A[1-3]|B[1-4])$")
     total_adjusted_time_seconds: int = Field(..., ge=0)
     stages_completed: int = Field(..., ge=0, le=7)
     stage_times: dict[str, int] = Field(
@@ -29,9 +29,14 @@ class GCStanding(BaseModel):
         default=False,
         description="Guest rider (non-club member)",
     )
-    is_dns: bool = Field(
+    gender: str | None = Field(default=None, description="M, F or not specified")
+    missed_stages: list[str] = Field(
+        default_factory=list,
+        description="Closed stages not ridden, which take the group's slowest time",
+    )
+    is_pending: bool = Field(
         default=False,
-        description="DNS for current stage (completed all prior stages)",
+        description="Not ranked: has yet to ride a stage that is still open",
     )
 
     @computed_field
@@ -58,7 +63,7 @@ class GCStanding(BaseModel):
         """Get formatted time for a specific stage."""
         if stage in self.stage_times:
             return format_time(self.stage_times[stage])
-        return "DNS"
+        return "-"
 
 
 class GCStandings(BaseModel):
@@ -92,10 +97,16 @@ class TourStandings(BaseModel):
     group_a: GCStandings = Field(default_factory=lambda: GCStandings(race_group="A"))
     group_b: GCStandings = Field(default_factory=lambda: GCStandings(race_group="B"))
     last_updated: str | None = Field(default=None)
-    current_stage: str = Field(default="1", pattern=r"^[1-6](\.[12])?$")
+    current_stage: str = Field(default="1", pattern=r"^[1-6](\.[12]|[ab])?$")
     active_stages: list[str] = Field(
         default_factory=list,
         description="All currently active stage numbers (for concurrent stages)",
+    )
+    closed_stages: list[str] = Field(
+        default_factory=list, description="Stage numbers that have closed"
+    )
+    latest_stage: str | None = Field(
+        default=None, description="Last stage that has closed or has any results"
     )
     is_stage_in_progress: bool = Field(
         default=False,

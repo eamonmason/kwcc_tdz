@@ -1,8 +1,13 @@
 """Penalty configuration for specific events."""
 
-from datetime import datetime, time
+from datetime import UTC, datetime, time
 
 from pydantic import BaseModel, Field
+
+
+def as_utc(value: datetime) -> datetime:
+    """Convert to UTC. A time with no zone is taken to be UTC already."""
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
 class PenaltyEvent(BaseModel):
@@ -20,7 +25,7 @@ class PenaltyConfig(BaseModel):
     """Configuration for event penalties."""
 
     # Week numbers (1-6) where penalties are disabled
-    penalty_free_weeks: list[int] = Field(
+    penalty_free_weeks: list[str] = Field(
         default_factory=list,
         description="Stage numbers where penalties don't apply",
     )
@@ -34,7 +39,7 @@ class PenaltyConfig(BaseModel):
     def get_penalty(
         self,
         event_datetime: datetime,
-        stage_number: int,
+        stage_number: str,
     ) -> int:
         """
         Get penalty in seconds for an event.
@@ -50,6 +55,7 @@ class PenaltyConfig(BaseModel):
         if stage_number in self.penalty_free_weeks:
             return 0
 
+        event_datetime = as_utc(event_datetime)
         event_day = event_datetime.weekday()
         event_time = event_datetime.time()
 
@@ -120,6 +126,7 @@ def calculate_penalty_from_events(
     Returns:
         Penalty in seconds (0 if no penalty applies)
     """
+    event_datetime = as_utc(event_datetime)
     event_day = event_datetime.weekday()
     event_time = event_datetime.time()
 

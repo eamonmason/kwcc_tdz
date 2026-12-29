@@ -18,6 +18,9 @@ DATA_BUCKET = "kwcc-tdz-2026-data-prod"
 SECRET_NAME = "kwcc-tdz/zwiftpower-credentials-prod"
 REGION = "eu-west-1"
 
+# Where the rider list can be. The first is the one in the launch checklist
+RIDERS_FILES = (Path("data/riders.csv"), Path("KW TDZ sign on 2027 - Sheet1.csv"))
+
 
 def run_command(cmd: list[str], capture: bool = False) -> str | None:
     """Run a shell command."""
@@ -30,15 +33,31 @@ def run_command(cmd: list[str], capture: bool = False) -> str | None:
     return result.stdout.strip() if capture else None
 
 
-def upload_riders(bucket: str):
-    """Convert CSV riders to JSON and upload to S3."""
-    from src.config import load_riders_from_csv
+def find_riders_csv() -> Path | None:
+    """Find the rider list, or return None if there is not exactly one."""
+    found = [path for path in RIDERS_FILES if path.exists()]
+    if not found:
+        logger.error(f"Cannot find the rider list: {RIDERS_FILES[0]}")
+        return None
+    if len({path.read_bytes() for path in found}) > 1:
+        logger.error(
+            "Not uploaded, because there are two different rider lists: "
+            f"{' and '.join(map(str, found))}. Delete the old one, or choose one "
+            "with: upload-riders --file"
+        )
+        return None
+    return found[0]
 
-    csv_path = Path("KW TDZ sign on 2026 - Sheet1.csv")
+
+def upload_riders(bucket: str, riders_file: Path | None = None) -> bool:
+    """Convert CSV riders to JSON and upload to S3."""
+    from src.config import get_tour_config, load_riders_from_csv
+
+    csv_path = riders_file or find_riders_csv()
+    if csv_path is None:
+        return False
     if not csv_path.exists():
-        csv_path = Path("data/riders.csv")
-    if not csv_path.exists():
-        logger.error("Cannot find riders CSV file")
+        logger.error(f"Riders file not found: {csv_path}")
         return False
 
     logger.info(f"Loading riders from {csv_path}...")
@@ -53,7 +72,7 @@ def upload_riders(bucket: str):
     logger.info(f"Saved {len(registry.riders)} riders to {local_path}")
 
     # Upload to S3
-    s3_path = f"s3://{bucket}/config/riders.json"
+    s3_path = f"s3://{bucket}/{get_tour_config().config_prefix}/riders.json"
     result = run_command(
         ["aws", "s3", "cp", str(local_path), s3_path, "--region", REGION],
         capture=True,
@@ -66,13 +85,40 @@ def upload_riders(bucket: str):
     return True
 
 
-def upload_event_ids(bucket: str, event_ids_file: Path):
+def upload_handicaps(bucket: str, handicaps_file: Path) -> bool:
+    """Check the season's handicap minutes and upload them to S3."""
+    from src.config import get_tour_config, load_handicaps_from_json
+
+    if not handicaps_file.exists():
+        logger.error(f"Handicaps file not found: {handicaps_file}")
+        return False
+    try:
+        handicaps = load_handicaps_from_json(handicaps_file)
+    except ValueError as e:
+        logger.error(f"Not uploaded, because the file is not valid: {e}")
+        return False
+
+    s3_path = f"s3://{bucket}/{get_tour_config().config_prefix}/handicaps.json"
+    result = run_command(
+        ["aws", "s3", "cp", str(handicaps_file), s3_path, "--region", REGION],
+        capture=True,
+    )
+    if result is None:
+        logger.error("Failed to upload handicaps to S3")
+        return False
+    logger.info(f"Uploaded {handicaps.root} to {s3_path}")
+    return True
+
+
+def upload_event_ids(bucket: str, event_ids_file: Path) -> bool:
     """Upload event IDs to S3."""
+    from src.config import get_tour_config
+
     if not event_ids_file.exists():
         logger.warning(f"Event IDs file not found: {event_ids_file}")
         return False
 
-    s3_path = f"s3://{bucket}/config/event_ids.json"
+    s3_path = f"s3://{bucket}/{get_tour_config().config_prefix}/event_ids.json"
     result = run_command(
         ["aws", "s3", "cp", str(event_ids_file), s3_path, "--region", REGION],
         capture=True,
@@ -85,7 +131,7 @@ def upload_event_ids(bucket: str, event_ids_file: Path):
         return False
 
 
-def configure_secret(secret_name: str, username: str, password: str):
+def configure_secret(secret_name: str, username: str, password: str) -> bool:
     """Configure ZwiftPower credentials in Secrets Manager."""
     # Uses boto3 directly rather than shelling out to the aws CLI: passing the
     # credentials as a subprocess argv would put them in cleartext in the
@@ -102,7 +148,7 @@ def configure_secret(secret_name: str, username: str, password: str):
     return True
 
 
-def trigger_lambda(function_name: str):
+def trigger_lambda(function_name: str) -> bool:
     """Manually trigger a Lambda function."""
     logger.info(f"Triggering Lambda: {function_name}")
     result = run_command(
@@ -147,7 +193,7 @@ def get_website_url() -> str | None:
     return result
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Set up AWS resources for KWCC TdZ")
     subparsers = parser.add_subparsers(dest="command", help="Command to run")
 
@@ -156,6 +202,20 @@ def main():
         "upload-riders", help="Upload rider registry to S3"
     )
     upload_riders_parser.add_argument("--bucket", default=DATA_BUCKET, help="S3 bucket")
+    upload_riders_parser.add_argument(
+        "--file", type=Path, help=f"Rider list (default: {RIDERS_FILES[0]})"
+    )
+
+    # upload-handicaps command
+    upload_handicaps_parser = subparsers.add_parser(
+        "upload-handicaps", help="Upload the season's handicap minutes to S3"
+    )
+    upload_handicaps_parser.add_argument(
+        "--bucket", default=DATA_BUCKET, help="S3 bucket"
+    )
+    upload_handicaps_parser.add_argument(
+        "--file", default="data/handicaps.json", help="Handicaps file"
+    )
 
     # upload-events command
     upload_events_parser = subparsers.add_parser(
@@ -198,7 +258,11 @@ def main():
     args = parser.parse_args()
 
     if args.command == "upload-riders":
-        success = upload_riders(args.bucket)
+        success = upload_riders(args.bucket, args.file)
+        sys.exit(0 if success else 1)
+
+    elif args.command == "upload-handicaps":
+        success = upload_handicaps(args.bucket, Path(args.file))
         sys.exit(0 if success else 1)
 
     elif args.command == "upload-events":

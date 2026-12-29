@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}GC Standings | KWCC Tour de Zwift 2026{% endblock %}
+{% block title %}GC Standings | KWCC {{ tour_name }}{% endblock %}
 
 {% block extra_head %}
 <style>
@@ -42,9 +42,12 @@
         display: none;
     }
 
-    .dns-row {
-        background-color: #ffe5e5 !important;
-        opacity: 0.8;
+    .pending-row {
+        color: #6c757d;
+    }
+
+    .missed-stage {
+        color: #dc3545;
     }
 
     .stage-selector {
@@ -128,196 +131,81 @@
     <label for="global-show-guests">Show guest riders</label>
 </div>
 
+{% macro gc_table(title, group, stage_num, gc) %}
+<section class="group-gc" id="{{ group }}-stage-{{ stage_num }}">
+    <h3>{{ title }}</h3>
+    {% if gc.standings %}
+    <div class="table-wrapper">
+        <table class="results-table gc-table" data-group="{{ group }}">
+            <thead>
+                <tr>
+                    <th>Pos</th>
+                    <th>Rider</th>
+                    <th>Handicap</th>
+                    <th>Total Time</th>
+                    <th>Gap</th>
+                    {% for s in stage_order %}
+                    <th class="stage-col">S{{ s }}</th>
+                    {% endfor %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for standing in gc.standings %}
+                <tr class="{% if standing.is_pending %}pending-row{% elif standing.position <= 3 %}top-three{% endif %}{% if standing.guest %} guest-row{% endif %}"
+                    data-guest="{{ 'true' if standing.guest else 'false' }}"
+                    data-rider-id="{{ standing.rider_id }}"
+                    data-time="{{ '' if standing.is_pending else standing.total_adjusted_time_seconds }}">
+                    <td class="position">
+                        {% if standing.is_pending %}
+                        <span title="Has yet to ride a stage that is still open">To ride</span>
+                        {% elif standing.position == 1 %}
+                        <span class="medal gold">&#129351;</span>
+                        {% elif standing.position == 2 %}
+                        <span class="medal silver">&#129352;</span>
+                        {% elif standing.position == 3 %}
+                        <span class="medal bronze">&#129353;</span>
+                        {% else %}
+                        {{ standing.position }}
+                        {% endif %}
+                    </td>
+                    <td class="rider-name">
+                        {{ standing.rider_name }}
+                        {% if standing.guest %}
+                        <span class="guest-indicator" title="Guest rider (non-club member)">Guest</span>
+                        {% endif %}
+                    </td>
+                    <td class="handicap">{{ standing.handicap_group }}</td>
+                    <td class="time total-time">{{ '-' if standing.is_pending else standing.total_time_display }}</td>
+                    <td class="gap">{{ '-' if standing.is_pending else standing.gap_display }}</td>
+                    {% for s in stage_order %}
+                    <td class="stage-time">
+                        {% if s in standing.missed_stages %}
+                        <span class="missed-stage" title="Missed this stage: takes the group's slowest time">DNS {{ standing.get_stage_time_display(s) }}</span>
+                        {% elif standing.stage_event_ids.get(s) %}
+                        <a href="https://zwiftpower.com/events.php?zid={{ standing.stage_event_ids[s] }}" target="_blank" title="View on ZwiftPower">{{ standing.get_stage_time_display(s) }}</a>
+                        {% else %}
+                        {{ standing.get_stage_time_display(s) }}
+                        {% endif %}
+                    </td>
+                    {% endfor %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <p class="results-count">{{ gc.standings|length }} riders (after Stage {{ stage_num }})</p>
+    {% else %}
+    <p class="no-results">No results yet</p>
+    {% endif %}
+</section>
+{% endmacro %}
+
 {% for stage_num in available_stages %}
 <div class="gc-standings-container" id="gc-stage-{{ stage_num }}" data-stage="{{ stage_num }}">
     <div class="gc-standings">
-        <section class="group-gc" id="group-a-stage-{{ stage_num }}">
-            <h3>Group A - GC</h3>
-            {% set stage_gc_a = gc_by_stage_a[stage_num] %}
-            {% if stage_gc_a.standings %}
-            <div class="table-wrapper">
-                <table class="results-table gc-table">
-                    <thead>
-                        <tr>
-                            <th>Pos</th>
-                            <th>Rider</th>
-                            <th>Handicap</th>
-                            <th>Total Time</th>
-                            <th>Gap</th>
-                            {% for s in stage_order %}
-                            <th class="stage-col">S{{ s }}</th>
-                            {% endfor %}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for standing in stage_gc_a.standings %}
-                        <tr class="{% if standing.position <= 3 and not standing.is_dns %}top-three{% endif %}{% if standing.guest %} guest-row{% endif %}{% if standing.is_dns %} dns-row{% endif %}"
-                            data-guest="{{ 'true' if standing.guest else 'false' }}"
-                            data-rider-id="{{ standing.rider_id }}"
-                            data-position="{{ standing.position }}">
-                            <td class="position">
-                                {% if standing.is_dns %}
-                                DNS
-                                {% elif standing.position == 1 %}
-                                <span class="medal gold">&#129351;</span>
-                                {% elif standing.position == 2 %}
-                                <span class="medal silver">&#129352;</span>
-                                {% elif standing.position == 3 %}
-                                <span class="medal bronze">&#129353;</span>
-                                {% else %}
-                                {{ standing.position }}
-                                {% endif %}
-                            </td>
-                            <td class="rider-name">
-                                {{ standing.rider_name }}
-                                {% if standing.guest %}
-                                <span class="guest-indicator" title="Guest rider (non-club member)">Guest</span>
-                                {% endif %}
-                            </td>
-                            <td class="handicap">{{ standing.handicap_group }}</td>
-                            <td class="time total-time">{{ standing.total_time_display if not standing.is_dns else '-' }}</td>
-                            <td class="gap">{{ standing.gap_display if not standing.is_dns else '-' }}</td>
-                            {% for s in stage_order %}
-                            <td class="stage-time">{% set event_id = standing.stage_event_ids.get(s, '') %}{% if event_id %}<a href="https://zwiftpower.com/events.php?zid={{ event_id }}" target="_blank" title="View on ZwiftPower">{{ standing.get_stage_time_display(s) }}</a>{% else %}{{ standing.get_stage_time_display(s) }}{% endif %}</td>
-                            {% endfor %}
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-            <p class="results-count">
-                {{ stage_gc_a.standings|length }} riders
-                (after Stage {{ stage_num }})
-            </p>
-            {% else %}
-            <p class="no-results">
-                No riders have completed Stage {{ stage_num }} yet.
-            </p>
-            {% endif %}
-        </section>
-
-        <section class="group-gc" id="group-b-stage-{{ stage_num }}">
-            <h3>Group B - GC</h3>
-            {% set stage_gc_b = gc_by_stage_b[stage_num] %}
-            {% if stage_gc_b.standings %}
-            <div class="table-wrapper">
-                <table class="results-table gc-table">
-                    <thead>
-                        <tr>
-                            <th>Pos</th>
-                            <th>Rider</th>
-                            <th>Handicap</th>
-                            <th>Total Time</th>
-                            <th>Gap</th>
-                            {% for s in stage_order %}
-                            <th class="stage-col">S{{ s }}</th>
-                            {% endfor %}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for standing in stage_gc_b.standings %}
-                        <tr class="{% if standing.position <= 3 and not standing.is_dns %}top-three{% endif %}{% if standing.guest %} guest-row{% endif %}{% if standing.is_dns %} dns-row{% endif %}"
-                            data-guest="{{ 'true' if standing.guest else 'false' }}"
-                            data-rider-id="{{ standing.rider_id }}"
-                            data-position="{{ standing.position }}">
-                            <td class="position">
-                                {% if standing.is_dns %}
-                                DNS
-                                {% elif standing.position == 1 %}
-                                <span class="medal gold">&#129351;</span>
-                                {% elif standing.position == 2 %}
-                                <span class="medal silver">&#129352;</span>
-                                {% elif standing.position == 3 %}
-                                <span class="medal bronze">&#129353;</span>
-                                {% else %}
-                                {{ standing.position }}
-                                {% endif %}
-                            </td>
-                            <td class="rider-name">
-                                {{ standing.rider_name }}
-                                {% if standing.guest %}
-                                <span class="guest-indicator" title="Guest rider (non-club member)">Guest</span>
-                                {% endif %}
-                            </td>
-                            <td class="handicap">{{ standing.handicap_group }}</td>
-                            <td class="time total-time">{{ standing.total_time_display if not standing.is_dns else '-' }}</td>
-                            <td class="gap">{{ standing.gap_display if not standing.is_dns else '-' }}</td>
-                            {% for s in stage_order %}
-                            <td class="stage-time">{% set event_id = standing.stage_event_ids.get(s, '') %}{% if event_id %}<a href="https://zwiftpower.com/events.php?zid={{ event_id }}" target="_blank" title="View on ZwiftPower">{{ standing.get_stage_time_display(s) }}</a>{% else %}{{ standing.get_stage_time_display(s) }}{% endif %}</td>
-                            {% endfor %}
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-            <p class="results-count">
-                {{ stage_gc_b.standings|length }} riders
-                (after Stage {{ stage_num }})
-            </p>
-            {% else %}
-            <p class="no-results">
-                No riders have completed Stage {{ stage_num }} yet.
-            </p>
-            {% endif %}
-        </section>
-
-        <section class="group-gc" id="women-gc-stage-{{ stage_num }}">
-            <h3>Women's GC</h3>
-            {% set stage_gc_women = gc_by_stage_women[stage_num] %}
-            {% if stage_gc_women.standings %}
-            <div class="gc-table-container">
-            <table class="results-table gc-table women-gc-table" id="women-gc-table-{{ stage_num }}">
-                <thead>
-                    <tr>
-                        <th>Pos</th>
-                        <th>Rider</th>
-                        <th>Handicap</th>
-                        <th>Total Time</th>
-                        <th>Gap</th>
-                        {% for s in stage_order %}
-                        <th class="stage-col">S{{ s }}</th>
-                        {% endfor %}
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for standing in stage_gc_women.standings %}
-                    <tr class="{% if standing.position <= 3 and not standing.is_dns %}top-three{% endif %}{% if standing.guest %} guest-row{% endif %}{% if standing.is_dns %} dns-row{% endif %}"
-                        data-guest="{{ 'true' if standing.guest else 'false' }}">
-                        <td class="position">
-                            {% if standing.is_dns %}
-                                DNS
-                            {% elif standing.position == 1 %}
-                                <span class="medal gold">&#129351;</span>
-                            {% elif standing.position == 2 %}
-                                <span class="medal silver">&#129352;</span>
-                            {% elif standing.position == 3 %}
-                                <span class="medal bronze">&#129353;</span>
-                            {% else %}
-                                {{ standing.position }}
-                            {% endif %}
-                        </td>
-                        <td class="rider-name">
-                            {{ standing.rider_name }}
-                            {% if standing.guest %}
-                            <span class="guest-indicator" title="Guest rider (non-club member)">Guest</span>
-                            {% endif %}
-                        </td>
-                        <td class="handicap">{{ standing.handicap_group }}</td>
-                        <td class="time total-time">{{ standing.total_time_display if not standing.is_dns else '-' }}</td>
-                        <td class="gap">{{ standing.gap_display if not standing.is_dns else '-' }}</td>
-                        {% for s in stage_order %}
-                        <td class="stage-time">{% set event_id = standing.stage_event_ids.get(s, '') %}{% if event_id %}<a href="https://zwiftpower.com/events.php?zid={{ event_id }}" target="_blank" title="View on ZwiftPower">{{ standing.get_stage_time_display(s) }}</a>{% else %}{{ standing.get_stage_time_display(s) }}{% endif %}</td>
-                        {% endfor %}
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-            </div>
-            <p class="results-count">{{ stage_gc_women.standings|length }} riders in GC</p>
-            {% else %}
-            <p class="no-results">No women riders have completed all stages yet</p>
-            {% endif %}
-        </section>
+        {{ gc_table("Group A - GC", "group-a", stage_num, gc_by_stage_a[stage_num]) }}
+        {{ gc_table("Group B - GC", "group-b", stage_num, gc_by_stage_b[stage_num]) }}
+        {{ gc_table("Women's GC", "women-gc", stage_num, gc_by_stage_women[stage_num]) }}
     </div>
 </div>
 {% endfor %}
@@ -325,9 +213,11 @@
 <section class="gc-rules">
     <h4>GC Rules</h4>
     <ul>
-        <li>Riders must complete <strong>ALL</strong> stages to appear in GC standings</li>
-        <li>Times are adjusted by adding handicap to raw finish time</li>
-        <li>GC is the sum of adjusted times across all stages</li>
+        <li>Your total is the sum of your stage times, plus your handicap. The handicap is added once, not for each stage</li>
+        <li>A stage time is your raw finish time plus any penalty</li>
+        <li>If you miss a stage, you take the slowest stage time in your group (A or B), marked DNS. Nobody is eliminated</li>
+        <li>While a stage is open, riders who have not ridden it are shown as "To ride" and are not ranked</li>
+        <li>Riders with equal times share a position</li>
         <li>Results marked as PROVISIONAL may still change</li>
     </ul>
 </section>
@@ -335,263 +225,76 @@
 
 {% block extra_scripts %}
 <script>
-// Stage selection and GC display management
+{% include "_ranking.js" %}
+
 (function() {
     const stageSelect = document.getElementById('stage-select');
     const subtitle = document.getElementById('gc-subtitle');
-    const currentStage = "{{ current_stage }}";
-    const isStageInProgress = {{ 'true' if is_stage_in_progress else 'false' }};
     const stageOrder = {{ stage_order | tojson }};
-    const totalStages = {{ total_stages }};
+    const closedStages = {{ closed_stages | tojson }};
+    const activeStages = {{ active_stages | tojson }};
+    const isProvisional = {{ is_provisional | tojson }};
 
-    if (!stageSelect) return;
+    // Show how far each rider moved since the stage before
+    function showPositionChange(row, change, prevStage) {
+        const span = document.createElement('span');
+        span.className = `position-change ${change > 0 ? 'position-up' : 'position-down'}`;
+        span.textContent = `(${change > 0 ? '\u2191' : '\u2193'}${Math.abs(change)})`;
+        span.title = `${change > 0 ? 'Up' : 'Down'} ${Math.abs(change)} from Stage ${prevStage}`;
+        row.querySelector('.position').appendChild(span);
+    }
 
-    // Track current visible stage so guest filter can update position changes
-    window.currentVisibleStage = stageSelect.value;
-
-    // Build position maps for each stage (rider_id -> position)
-    function buildPositionMaps() {
-        const maps = {};
+    // Rank every table, using the same guest filter for each stage
+    function rankAll(showGuests) {
+        const previous = {};
         document.querySelectorAll('.gc-standings-container').forEach(container => {
-            const stageNum = container.dataset.stage;
-            maps[stageNum] = {};
-
-            // Get all rows with rider-id in this stage container (excluding Women's GC)
-            container.querySelectorAll('.gc-table:not(.women-gc-table) tr[data-rider-id]').forEach(row => {
-                const riderId = row.dataset.riderId;
-                const position = parseInt(row.dataset.position);
-                if (riderId && !isNaN(position) && position > 0) {
-                    maps[stageNum][riderId] = position;
+            container.querySelectorAll('.gc-table').forEach(table => {
+                const group = table.dataset.group;
+                const positions = rankTable(table, showGuests);
+                const before = previous[group];
+                if (before) {
+                    // Leave out riders who are not ranked now. Otherwise everyone
+                    // moves up while others have yet to ride.
+                    const ranked = Object.keys(positions)
+                        .map(id => before.positions[id])
+                        .filter(Boolean);
+                    table.querySelectorAll('tbody tr').forEach(row => {
+                        const id = row.dataset.riderId;
+                        const was = before.positions[id];
+                        if (!was || !positions[id]) return;
+                        const change = 1 + ranked.filter(p => p < was).length - positions[id];
+                        if (change) showPositionChange(row, change, before.stage);
+                    });
                 }
+                previous[group] = {positions, stage: container.dataset.stage};
             });
         });
-        return maps;
     }
 
-    const positionMaps = buildPositionMaps();
-
-    // Get previous stage number from stage order
-    function getPrevStage(stageNum) {
-        const idx = stageOrder.indexOf(stageNum);
-        return idx > 0 ? stageOrder[idx - 1] : null;
-    }
-
-    // Get stage index in order (1-based)
-    function getStageIndex(stageNum) {
-        return stageOrder.indexOf(stageNum) + 1;
-    }
-
-    // Update position change indicators for visible stage
-    function updatePositionChanges(stageNum) {
-        const currentContainer = document.getElementById(`gc-stage-${stageNum}`);
-        if (!currentContainer) return;
-
-        // Get position maps for current and previous stage
-        const currentPositions = positionMaps[stageNum] || {};
-        const prevStage = getPrevStage(stageNum);
-        const prevPositions = prevStage ? (positionMaps[prevStage] || {}) : {};
-
-        // Update each row's position cell (excluding Women's GC)
-        currentContainer.querySelectorAll('.gc-table:not(.women-gc-table) tr[data-rider-id]').forEach(row => {
-            const riderId = row.dataset.riderId;
-            const posCell = row.querySelector('.position');
-            if (!posCell || row.classList.contains('dns-row')) return;
-
-            // Remove any existing position change indicator
-            const existingChange = posCell.querySelector('.position-change');
-            if (existingChange) existingChange.remove();
-
-            // Only show changes if there's a previous stage
-            if (!prevStage) return;
-
-            const currentPos = currentPositions[riderId];
-            const prevPos = prevPositions[riderId];
-
-            // Only show if rider was in previous stage
-            if (!prevPos || !currentPos) return;
-
-            const change = prevPos - currentPos;
-            if (change === 0) return; // No change
-
-            const changeSpan = document.createElement('span');
-            changeSpan.className = 'position-change';
-
-            if (change > 0) {
-                changeSpan.classList.add('position-up');
-                changeSpan.innerHTML = `(&#8593;${change})`;
-                changeSpan.title = `Up ${change} from Stage ${prevStage}`;
-            } else {
-                changeSpan.classList.add('position-down');
-                changeSpan.innerHTML = `(&#8595;${Math.abs(change)})`;
-                changeSpan.title = `Down ${Math.abs(change)} from Stage ${prevStage}`;
-            }
-
-            posCell.appendChild(changeSpan);
-        });
-    }
-
-    // Expose updatePositionChanges globally so guest filter can use it
-    window.updateGCPositionChanges = updatePositionChanges;
-
-    // Show the selected stage's GC
-    function showStageGC(stageNum) {
-        // Hide all stage containers
-        document.querySelectorAll('.gc-standings-container').forEach(container => {
-            container.classList.remove('active');
-        });
-
-        // Show selected stage
-        const selectedContainer = document.getElementById(`gc-stage-${stageNum}`);
-        if (selectedContainer) {
-            selectedContainer.classList.add('active');
-        }
-
-        // Update current visible stage
-        window.currentVisibleStage = stageNum;
-
-        // Update position change indicators
-        updatePositionChanges(stageNum);
-
-        // Update subtitle text
-        updateSubtitle(stageNum);
-    }
-
-    // Update the subtitle based on selected stage
     function updateSubtitle(stageNum) {
-        let text = '';
-        const stageIdx = getStageIndex(stageNum);
-        const isLastStage = stageOrder.indexOf(stageNum) === stageOrder.length - 1;
-
-        if (stageNum === currentStage && isStageInProgress) {
-            text = `${stageIdx - 1} of ${totalStages} stages completed, Stage ${stageNum} in progress`;
-        } else if (isLastStage && stageIdx === totalStages) {
-            text = `All ${totalStages} stages completed - Final Classification`;
-        } else {
-            text = `${stageIdx} of ${totalStages} stages completed`;
+        const inScope = stageOrder.slice(0, stageOrder.indexOf(stageNum) + 1);
+        const closed = inScope.filter(s => closedStages.includes(s));
+        const active = inScope.filter(s => activeStages.includes(s));
+        let text = `${closed.length} of ${stageOrder.length} stages completed`;
+        if (active.length) {
+            text += `, Stage${active.length > 1 ? 's' : ''} ${active.join(' and ')} in progress`;
         }
-
-        // Add provisional badge if applicable
-        {% if is_provisional %}
-        text += ' <span class="provisional-badge">PROVISIONAL</span>';
-        {% endif %}
-
+        if (isProvisional) {
+            text += ' <span class="provisional-badge">PROVISIONAL</span>';
+        }
         subtitle.innerHTML = text;
     }
 
-    // Initialize with default stage
+    function showStageGC(stageNum) {
+        document.querySelectorAll('.gc-standings-container').forEach(container => {
+            container.classList.toggle('active', container.dataset.stage === stageNum);
+        });
+        updateSubtitle(stageNum);
+    }
+
+    setUpGuestFilter(rankAll);
     showStageGC(stageSelect.value);
-
-    // Handle stage selection changes
-    stageSelect.addEventListener('change', () => {
-        const selectedStage = stageSelect.value;
-        showStageGC(selectedStage);
-    });
-})();
-
-// Global guest rider filter with localStorage persistence
-(function() {
-    const STORAGE_KEY = 'kwcc-tdz-show-guests';
-    const checkbox = document.getElementById('global-show-guests');
-
-    if (!checkbox) return;
-
-    // Load saved state from localStorage (default to true if not set)
-    const savedState = localStorage.getItem(STORAGE_KEY);
-    const showGuests = savedState === null ? true : savedState === 'true';
-    checkbox.checked = showGuests;
-
-    // Format time in seconds to display format
-    function formatTime(seconds) {
-        const hours = Math.floor(seconds / 3600);
-        const mins = Math.floor((seconds % 3600) / 60);
-        const secs = seconds % 60;
-        if (hours > 0) {
-            return `${hours}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-        }
-        return `${mins}:${secs.toString().padStart(2, '0')}`;
-    }
-
-    // Format gap to leader
-    function formatGap(gapSeconds) {
-        if (gapSeconds === 0) return '-';
-        return '+' + formatTime(gapSeconds);
-    }
-
-    // Get medal HTML for position
-    function getMedalHtml(position) {
-        if (position === 1) return '<span class="medal gold">&#129351;</span>';
-        if (position === 2) return '<span class="medal silver">&#129352;</span>';
-        if (position === 3) return '<span class="medal bronze">&#129353;</span>';
-        return position.toString();
-    }
-
-    // Recalculate positions within a table excluding hidden guest rows
-    function recalculatePositions(table, showGuests) {
-        const tbody = table.querySelector('tbody');
-        if (!tbody) return;
-
-        const rows = Array.from(tbody.querySelectorAll('tr'));
-        let position = 1;
-        let leaderTime = null;
-
-        rows.forEach(row => {
-            const isGuest = row.dataset.guest === 'true';
-            const isDns = row.classList.contains('dns-row');
-            const posCell = row.querySelector('.position');
-
-            if (!showGuests && isGuest) {
-                // Hide guest row
-                row.classList.add('hidden');
-                return;
-            } else {
-                row.classList.remove('hidden');
-            }
-
-            // Skip DNS rows for position calculation
-            if (isDns) return;
-
-            // Get total time from the cell (parse from display)
-            const timeCell = row.querySelector('.total-time');
-            if (!timeCell) return;
-
-            // Update position
-            if (posCell) {
-                posCell.innerHTML = getMedalHtml(position);
-                // Update top-three class
-                if (position <= 3) {
-                    row.classList.add('top-three');
-                } else {
-                    row.classList.remove('top-three');
-                }
-            }
-
-            position++;
-        });
-    }
-
-    // Apply guest filter and recalculate positions
-    function applyGuestFilter(show) {
-        // Get all GC tables except Women's GC (which shouldn't be filtered)
-        const tables = document.querySelectorAll('.gc-table:not(.women-gc-table)');
-        tables.forEach(table => {
-            recalculatePositions(table, show);
-        });
-
-        // Re-apply position change indicators after recalculating positions
-        if (window.updateGCPositionChanges && window.currentVisibleStage) {
-            window.updateGCPositionChanges(window.currentVisibleStage);
-        }
-    }
-
-    // Apply initial state
-    applyGuestFilter(showGuests);
-
-    // Listen for changes and persist to localStorage
-    checkbox.addEventListener('change', () => {
-        const show = checkbox.checked;
-        localStorage.setItem(STORAGE_KEY, show.toString());
-        applyGuestFilter(show);
-    });
+    stageSelect.addEventListener('change', () => showStageGC(stageSelect.value));
 })();
 </script>
 {% endblock %}

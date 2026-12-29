@@ -1,12 +1,13 @@
 """Rider data model with handicap calculations."""
 
-from pydantic import BaseModel, Field, computed_field
+import logging
 
-# Handicap times in seconds
-HANDICAPS = {
-    "A": {"A1": 600, "A2": 300, "A3": 0},  # 10 min, 5 min, 0 min
-    "B": {"B1": 900, "B2": 600, "B3": 240, "B4": 0},  # 15 min, 10 min, 4 min, 0 min
-}
+from pydantic import BaseModel, Field, computed_field, field_validator
+
+from src.models.handicaps import DEFAULT_HANDICAPS, HANDICAP_GROUPS, Handicaps
+from src.models.tour import STAGE_ORDER
+
+logger = logging.getLogger(__name__)
 
 
 class Rider(BaseModel):
@@ -17,6 +18,10 @@ class Rider(BaseModel):
     handicap_group: str | None = Field(
         default=None,
         description="Handicap group (A1-A3 or B1-B4, or None for uncategorized riders)",
+    )
+    handicap_from: dict[str, str] = Field(
+        default_factory=dict,
+        description="Later handicap groups, by the stage each one starts from",
     )
     zp_racing_score: int | None = Field(
         default=None, description="ZwiftPower Racing Score"
@@ -31,6 +36,47 @@ class Rider(BaseModel):
         description="Rider gender: M (male) or F (female), None if not specified",
     )
 
+    @field_validator("zwiftpower_id", mode="before")
+    @classmethod
+    def _id_as_text(cls, value: object) -> object:
+        return str(value).strip() if isinstance(value, (int, str)) else value
+
+    @field_validator("handicap_group", mode="before")
+    @classmethod
+    def _known_group(cls, value: object) -> str | None:
+        """Treat an unknown group as none, so one mistake cannot stop a stage."""
+        group = str(value or "").strip().upper()
+        if not group:
+            return None
+        if group not in HANDICAP_GROUPS:
+            logger.error(f"Unknown handicap group, rider not categorised: {value!r}")
+            return None
+        return group
+
+    @field_validator("handicap_from", mode="before")
+    @classmethod
+    def _known_changes(cls, value: object) -> dict[str, str]:
+        """Ignore a change that is not valid, so one mistake cannot stop a stage."""
+        changes: dict[str, str] = {}
+        for key, new in value.items() if isinstance(value, dict) else ():
+            stage, group = str(key).strip().lower(), cls._known_group(new)
+            if stage in STAGE_ORDER and group:
+                changes[stage] = group
+            else:
+                logger.error(f"Handicap change ignored: {new!r} from stage {key!r}")
+        return changes
+
+    def as_of(self, stage: str) -> "Rider":
+        """Get the rider with the handicap group they have for a stage."""
+        if not self.handicap_from or stage not in STAGE_ORDER:
+            return self
+        reached = STAGE_ORDER[: STAGE_ORDER.index(stage) + 1]
+        started = [s for s in reached if s in self.handicap_from]
+        if not started:
+            return self
+        group = self.handicap_from[started[-1]]
+        return self.model_copy(update={"handicap_group": group})
+
     @computed_field
     @property
     def race_group(self) -> str | None:
@@ -39,31 +85,21 @@ class Rider(BaseModel):
             return None
         return self.handicap_group[0]
 
-    @computed_field
-    @property
-    def handicap_seconds(self) -> int:
-        """Get handicap time in seconds based on group."""
-        if self.handicap_group is None:
-            return 0
-        group = self.race_group
-        return HANDICAPS[group].get(self.handicap_group, 0)
-
-    @computed_field
-    @property
-    def handicap_display(self) -> str:
-        """Human-readable handicap time."""
-        if self.handicap_group is None:
-            return "uncategorized"
-        minutes = self.handicap_seconds // 60
-        if minutes == 0:
-            return "scratch"
-        return f"+{minutes} min"
-
 
 class RiderRegistry(BaseModel):
     """Collection of all registered riders."""
 
     riders: list[Rider] = Field(default_factory=list)
+    handicaps: Handicaps = Field(
+        default=DEFAULT_HANDICAPS,
+        exclude=True,
+        description="Handicap minutes for the season, kept in their own file",
+    )
+
+    def as_of(self, stage: str) -> "RiderRegistry":
+        """Get the riders with the handicap groups they have for a stage."""
+        riders = [r.as_of(stage) for r in self.riders]
+        return self.model_copy(update={"riders": riders})
 
     def get_by_zwiftpower_id(self, zp_id: str) -> Rider | None:
         """Find a rider by their ZwiftPower ID."""
