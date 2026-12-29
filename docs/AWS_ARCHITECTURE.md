@@ -85,7 +85,6 @@ This document describes the AWS architecture for the KWCC Tour de Zwift results 
 |----------|------|---------|
 | S3 Bucket | `kwcc-tdz-2026-data-prod` | Stores configuration and processed results |
 | S3 Bucket | `kwcc-tdz-2026-website-prod` | Hosts static website files |
-| Secrets Manager | `kwcc-tdz/zwiftpower-credentials-prod` | Not used. To be removed after the move to Parameter Store |
 
 ### ComputeStack
 

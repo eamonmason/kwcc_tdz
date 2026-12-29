@@ -1,4 +1,4 @@
-"""Data stack with S3 buckets, Secrets Manager, and CloudFront CDN."""
+"""Data stack with S3 buckets and CloudFront CDN."""
 
 from aws_cdk import (
     CfnOutput,
@@ -18,9 +18,6 @@ from aws_cdk import (
 )
 from aws_cdk import (
     aws_s3 as s3,
-)
-from aws_cdk import (
-    aws_secretsmanager as secretsmanager,
 )
 from constructs import Construct
 
@@ -73,29 +70,6 @@ class DataStack(Stack):
             removal_policy=RemovalPolicy.DESTROY,
             auto_delete_objects=True,
         )
-
-        # Not used any more: the login is in Parameter Store. The deployed Compute
-        # stack still imports this secret until its next deployment, so removing
-        # both at once would fail. Remove it after that deployment
-        if environment == "prod":
-            old_secret = secretsmanager.Secret(
-                self,
-                "ZwiftPowerSecret",
-                secret_name=f"kwcc-tdz/zwiftpower-credentials-{environment}",
-                description="ZwiftPower credentials for KWCC TdZ results fetcher",
-                generate_secret_string=secretsmanager.SecretStringGenerator(
-                    secret_string_template='{"username": ""}',
-                    generate_string_key="password",
-                    exclude_punctuation=True,
-                ),
-            )
-            self.export_value(old_secret.secret_arn)
-            CfnOutput(
-                self,
-                "ZwiftPowerSecretArn",
-                value=old_secret.secret_arn,
-                description="ARN of ZwiftPower credentials secret",
-            )
 
         # CloudFront distribution for website
         # Using S3BucketOrigin with OAC (Origin Access Control)
