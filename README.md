@@ -71,9 +71,12 @@ Stages can have configurable time penalties for events starting at specific time
 
 ## GC Rules
 
-- Riders must complete ALL stages to appear in GC standings
-- Stage results show all riders who completed that stage
-- GC standings only show riders with 100% stage completion
+- A stage time is the raw time plus any penalty
+- A rider's total is their stage times plus their handicap. The handicap is added once, not for each stage
+- A rider who misses a closed stage takes the slowest stage time in their group (A or B). Nobody is eliminated
+- Club members set that time. A guest sets it only if no club member rode the stage
+- While a stage is open, riders who have not ridden it are listed as "To ride" and are not ranked
+- Riders with equal times share a position
 
 ## Women's GC
 
@@ -81,7 +84,7 @@ The system calculates a separate Women's General Classification alongside the st
 
 - **Combined Groups**: Women riders from both Group A and Group B compete together in Women's GC
 - **Filtering**: Results are filtered by gender (`gender == "F"` in rider data)
-- **Same Rules**: Women's GC follows the same completion rules as standard GC (must complete all stages)
+- **Same Rules**: Women's GC uses the same totals as the Group A and B standings, so a missed stage takes the slowest time of the whole group
 - **Display**:
   - Top 10 shown on home page with link to full standings
   - Complete Women's GC standings shown on GC page for each stage

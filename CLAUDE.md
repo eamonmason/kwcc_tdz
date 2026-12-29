@@ -110,6 +110,18 @@ fetched again once the event is 12 hours old. Riders added late are scored from 
 | B3    | +4 minutes     |
 | B4    | +0 minutes     |
 
+The handicap is added once to a rider's GC total, not for each stage.
+
+### GC Standings
+
+- **Total**: sum of stage times (raw + penalty) plus the handicap
+- **Missed stage**: once the stage closes, the rider takes the slowest stage time in their group. Club members set it, or guests if no club member rode
+- **Open stage**: riders who have not ridden it are listed as pending and not ranked
+- **Women's GC**: the women from the Group A and B standings with the same totals, ranked again
+- **Ties**: equal times share a position. All ranking uses `rank_by_time` in `src/processor/ranking.py`, and `_ranking.js` does the same in the browser when guests are hidden
+
+The site is labelled unofficial on every page. The official results are at `tdz.kwcc.uk`.
+
 ## Penalty and Result Selection Rules
 
 ### Best Result Selection

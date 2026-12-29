@@ -38,15 +38,14 @@ aws sns subscribe --protocol email --notification-endpoint YOUR_EMAIL \
 
 ## 4. Confirm the rules
 
-Confirmed by the club's 2027 announcement, and set in `src/models/tour.py`:
+Confirmed by the club's 2027 announcement or by the site owner:
 
 - rides starting at 17:00 or 18:00 UTC on a Monday get a 1 minute penalty, on every stage
 - races do not count for any stage, only group rides
+- a rider who misses a stage takes the slowest time in their group and stays in the general classification
+- the site is labelled unofficial, and links to tdz.kwcc.uk for the official results
 
-Still to confirm. The announcement and tdz.kwcc.uk give a different rule for missed stages: a rider who misses one takes its slowest time and stays in the general classification. This site currently does the following:
-
-- riders must complete all 7 stages to appear in the general classification
-- make-up week rides do not count
+Still to confirm: make-up week rides do not count.
 
 In 2026, stage 3 had no Monday penalty and stage 5 also had one on Tuesday. The 2027 announcement mentions neither, so they are not carried over.
 
