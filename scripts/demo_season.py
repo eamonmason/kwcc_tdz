@@ -9,6 +9,7 @@ from src.models.handicaps import Handicaps
 from src.models.rides import (
     RideSchedule,
     RideTimes,
+    SignUps,
     StageRides,
     UpcomingRide,
     summarise_rides,
@@ -154,6 +155,31 @@ class DemoSeason:
                 if not stage.is_complete
             },
         )
+
+    def sign_ups(self) -> SignUps:
+        """Make up who has signed up for the rides of the next two days."""
+        chooser = random.Random(7)
+        rides: dict[str, dict[str, str]] = {}
+        for stage in self.tour.stages:
+            letters = stage.primary_course.option_letter if stage.primary_course else ""
+            for ride in self.schedule().rides.get(stage.number, []):
+                if ride.starts_at < stage.start_datetime + timedelta(days=2) or (
+                    self.now < ride.starts_at < self.now + timedelta(days=2)
+                ):
+                    going = (
+                        chooser.sample(
+                            self.registry.riders, chooser.choice((0, 0, 1, 2, 4))
+                        )
+                        if self.registry.riders
+                        else []
+                    )
+                    rides.setdefault(ride.event_id, {}).update(
+                        {
+                            r.zwiftpower_id: chooser.choice(letters * 8 + "A")
+                            for r in going
+                        }
+                    )
+        return SignUps(read_at=self.now, all_read_at=self.now, rides=rides)
 
     def held_rides(self) -> dict[str, StageRides]:
         """Make up the other riders in each event that ours rode in."""

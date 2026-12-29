@@ -24,6 +24,21 @@
         document.querySelectorAll('[data-rider-id]').forEach(item => {
             item.classList.toggle('my-row', item.dataset.riderId === id);
         });
+        document.querySelectorAll('[data-signed-up]').forEach(ride => {
+            const mine = ride.dataset.signedUp.trim().split(' ')
+                .map(entry => entry.split(':'))
+                .find(([riderId]) => id && riderId === id);
+            const you = ride.querySelector('.you');
+            ride.classList.toggle('my-ride', Boolean(mine));
+            you.hidden = !mine;
+            if (!mine) return;
+            const letter = mine[1];
+            const letters = ride.dataset.letters;
+            you.textContent = letter ? `You’re in ${letter}` : 'You’re in';
+            if (letter && !letters.includes(letter)) {
+                you.textContent += `. Change to ${letters.split('').join(' or ')}`;
+            }
+        });
         const select = document.getElementById('my-rider-select');
         if (!select) return;
         const listed = Array.from(select.options).some(option => option.value === id);

@@ -21,6 +21,7 @@ from src.models.tour import STAGE_ORDER
 from src.persistence import (
     load_ride_schedule,
     load_rider_registry,
+    load_sign_ups,
     load_stage_rides,
     md5_tag,
     put_if_changed,
@@ -376,6 +377,7 @@ def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
                 checked_at=datetime.fromisoformat(checked_at) if checked_at else None,
                 schedule=load_ride_schedule(s3_client, data_bucket, tour_id),
                 held_rides=held_rides,
+                sign_ups=load_sign_ups(s3_client, data_bucket, tour_id),
             )
             logger.info(f"Generated {len(generated_files)} files")
 

@@ -123,6 +123,10 @@ ignored after 15 minutes in case a run was cut off. Manual runs always go ahead.
 - If the feed fails, results are still updated and the last list is kept. The fetcher fails, which raises the alarm, once the list is a day old
 - Link to `zwift.com/events/view/{id}`, with no country. Phones open that in the Zwift Companion app. Signing up from our site would need riders' Zwift passwords, so do not add it
 - The feed always gives 0 for how many have signed up, so do not show it
+- "Who's going" comes from ZwiftPower's sign-ups for each ride (`src/fetcher/sign_ups.py`). It is kept in `schedule/{tour_id}/sign_ups.json`, with only the riders in `riders.json`. Rides in the next 12 hours are read every 10 minutes, and the rest once an hour
+- ZwiftPower has no sign-ups for a ride until some days before it, and gives a 403 error until then. Reading stops after 3 rides in a row with none. A failure is only logged, because results matter more
+- `label` in the sign-ups is the category: 1 is A, and 5 is E. A rider in a category that does not count is told to change it
+- The pages are the same for everyone. `static/js/live.js` marks the rides that the rider chosen in "Find me" has signed up for
 - "Rides so far" counts everyone on Zwift who finished on the route, from the event results we already fetch. It is kept in `results/{tour_id}/stage_X_rides.json`, and holds no names
 
 ## Live Pages
@@ -137,7 +141,7 @@ ignored after 15 minutes in case a run was cut off. Manual runs always go ahead.
 
 ## Look of the Website
 
-- The look comes from the club jersey: white, with red cuffs. Colours are at the top of `static/css/styles.css`. Yellow is only for the leader, and red is mainly for "you" and for late results
+- The look comes from the club jersey: white, with red cuffs. Colours are at the top of `static/css/styles.css`. Yellow is only for the leader, red is mainly for "you" and for late results, and blue is for rides that our riders have signed up for
 - Each stage has the scene of its Zwift world. To add a world, add `static/images/{name}.svg`, a `.world-{name}` rule in `styles.css` and a line in `SCENES` in `src/generator/render.py`. A world with no scene has a plain sky
 - White text goes over the sky. Keep it above `--horizon`, where the sky is dark enough
 - Put parts used on more than one page in `templates/_parts.html`
