@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -146,8 +146,8 @@ lambda = [
 s3 = [
     { name = "mypy-boto3-s3" },
 ]
-secretsmanager = [
-    { name = "mypy-boto3-secretsmanager" },
+ssm = [
+    { name = "mypy-boto3-ssm" },
 ]
 
 [[package]]
@@ -608,7 +608,7 @@ cdk = [
     { name = "constructs" },
 ]
 dev = [
-    { name = "boto3-stubs", extra = ["cloudfront", "dynamodb", "lambda", "s3", "secretsmanager"] },
+    { name = "boto3-stubs", extra = ["cloudfront", "dynamodb", "lambda", "s3", "ssm"] },
     { name = "moto" },
     { name = "pre-commit" },
     { name = "pytest" },
@@ -623,7 +623,7 @@ requires-dist = [
     { name = "aws-cdk-lib", marker = "extra == 'cdk'", specifier = ">=2.130.0" },
     { name = "beautifulsoup4", specifier = ">=4.12.0" },
     { name = "boto3", specifier = ">=1.34.0" },
-    { name = "boto3-stubs", extras = ["cloudfront", "dynamodb", "lambda", "s3", "secretsmanager"], marker = "extra == 'dev'", specifier = ">=1.34.0" },
+    { name = "boto3-stubs", extras = ["cloudfront", "dynamodb", "lambda", "s3", "ssm"], marker = "extra == 'dev'", specifier = ">=1.34.0" },
     { name = "constructs", marker = "extra == 'cdk'", specifier = ">=10.3.0" },
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "jinja2", specifier = ">=3.1.0" },
@@ -869,12 +869,12 @@ wheels = [
 ]
 
 [[package]]
-name = "mypy-boto3-secretsmanager"
-version = "1.42.8"
+name = "mypy-boto3-ssm"
+version = "1.42.54"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/f7/58/ccae71b7b7f550eab01d600e956d57e6e6bb9148dbf5d116696d0dc43369/mypy_boto3_secretsmanager-1.42.8.tar.gz", hash = "sha256:5ab42f35ce932765ebb1684146f478a87cc4b83bef950fd1aa0e268b88d59c81", size = 19863, upload-time = "2025-12-11T22:12:51.045Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6a/e9/cde8a9fe2bf061e595256e5542f4c803efdcb2f741611bcae9763f2af993/mypy_boto3_ssm-1.42.54.tar.gz", hash = "sha256:f4bc19a08635757808b66ef94a5b52c3729da998587745962626e60606a1be2c", size = 94255, upload-time = "2026-02-20T20:49:58.148Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1a/42/90cef7241c98f6e504cabc9a99d89dd38b84e4d40ff0774c89bc871ffb18/mypy_boto3_secretsmanager-1.42.8-py3-none-any.whl", hash = "sha256:50c891a88e725a8dba7444018e47590ea63d8e938abe2b1c0b25e5413f39d51d", size = 27243, upload-time = "2025-12-11T22:12:44.389Z" },
+    { url = "https://files.pythonhosted.org/packages/ef/54/58fa9dba05049adbfd5ecbd755a2e730c118d682367d885e8b35e9b9f0cf/mypy_boto3_ssm-1.42.54-py3-none-any.whl", hash = "sha256:dfd70aa5f60be70437b53482fa6e183bafe922598a50fc6c51f6ad3bd70d8c04", size = 95951, upload-time = "2026-02-20T20:49:54.202Z" },
 ]
 
 [[package]]

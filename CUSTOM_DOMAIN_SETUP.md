@@ -85,7 +85,6 @@ Deployed three stacks in sequence:
    - S3 buckets for data and website
    - CloudFront distribution with custom domain
    - Cross-region export reader to import certificate ARN
-   - Secrets Manager for ZwiftPower credentials
 
 3. **KwccTdzProdComputeStack** (eu-west-1)
    - Lambda functions for data fetching and processing

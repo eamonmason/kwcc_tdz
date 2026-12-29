@@ -9,7 +9,7 @@ if TYPE_CHECKING:
     from mypy_boto3_dynamodb.service_resource import DynamoDBServiceResource
     from mypy_boto3_lambda import LambdaClient
     from mypy_boto3_s3 import S3Client
-    from mypy_boto3_secretsmanager import SecretsManagerClient
+    from mypy_boto3_ssm import SSMClient
 
 
 @cache
@@ -25,9 +25,9 @@ def get_lambda_client() -> "LambdaClient":
 
 
 @cache
-def get_secretsmanager_client() -> "SecretsManagerClient":
-    """Get the shared Secrets Manager client."""
-    return boto3.client("secretsmanager")
+def get_ssm_client() -> "SSMClient":
+    """Get the shared Systems Manager client, for Parameter Store."""
+    return boto3.client("ssm")
 
 
 @cache

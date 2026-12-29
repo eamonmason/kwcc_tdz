@@ -24,7 +24,13 @@ aws lambda invoke --function-name kwcc-tdz-data-fetcher-prod \
 cat /tmp/check.json
 ```
 
-The result must show `"signed_in": true` and more than 0 `events_with_results`. If not, update the login in the `kwcc-tdz/zwiftpower-credentials-prod` secret.
+The result must show `"signed_in": true` and more than 0 `events_with_results`. If not, save the login again. You are asked for the password:
+
+```bash
+uv run python scripts/aws_setup.py save-login --username YOUR_ZWIFT_EMAIL
+```
+
+If the login cannot be read during the tour, the fetcher tries without it and raises the alarm.
 
 ## 3. Set up alerts
 

@@ -32,18 +32,19 @@ github_repo = "kwcc_tdz"
 # ci: CI/staging environment with custom domain, shared credentials, manual execution only
 if environment == "prod":
     domain_name = "tdz.kingstonwheelers.cc"
-    existing_secret_arn = None  # Create new secret
+    login_environment = "prod"
     enable_schedule = True  # Enable hourly EventBridge trigger
 elif environment == "ci":
     domain_name = "ci-tdz.kingstonwheelers.cc"
-    # Reference prod's secret (must be deployed after prod)
-    existing_secret_arn = f"arn:aws:secretsmanager:eu-west-1:{account}:secret:kwcc-tdz/zwiftpower-credentials-prod"
+    login_environment = "prod"  # Uses the same ZwiftPower login
     enable_schedule = False  # Manual invocation only for CI
 else:
     # Other environments (dev, local testing, etc.)
     domain_name = None  # No custom domain
-    existing_secret_arn = None
+    login_environment = environment
     enable_schedule = False
+
+zwiftpower_login_parameter = f"/kwcc-tdz/zwiftpower-login-{login_environment}"
 
 # 0. GitHub Actions IAM role (no dependencies, can be deployed independently)
 github_actions_stack = GitHubActionsStack(
@@ -69,7 +70,7 @@ if domain_name:
     )
     certificate_arn = certificate_stack.certificate.certificate_arn
 
-# 2. Data stack - S3 buckets, Secrets Manager, and CloudFront CDN
+# 2. Data stack - S3 buckets and CloudFront CDN
 data_stack = DataStack(
     app,
     f"KwccTdz{environment.capitalize()}DataStack",
@@ -77,7 +78,6 @@ data_stack = DataStack(
     environment=environment,
     domain_name=domain_name,
     certificate_arn=certificate_arn,
-    existing_secret_arn=existing_secret_arn,
     cross_region_references=bool(domain_name),
 )
 if certificate_stack:
@@ -91,7 +91,7 @@ compute_stack = ComputeStack(
     environment=environment,
     data_bucket=data_stack.data_bucket,
     website_bucket=data_stack.website_bucket,
-    zwiftpower_secret=data_stack.zwiftpower_secret,
+    zwiftpower_login_parameter=zwiftpower_login_parameter,
     cloudfront_distribution_id=data_stack.distribution.distribution_id,
     enable_schedule=enable_schedule,
 )
@@ -104,7 +104,7 @@ discovery_stack = DiscoveryStack(
     f"KwccTdz{environment.capitalize()}DiscoveryStack",
     env=env_eu,
     data_bucket=data_stack.data_bucket,
-    zwiftpower_secret=data_stack.zwiftpower_secret,
+    zwiftpower_login_parameter=zwiftpower_login_parameter,
     processor_lambda=compute_stack.results_processor,
     dependencies_layer=compute_stack.dependencies_layer,
     env_name=environment,
@@ -123,7 +123,7 @@ batch_discovery_stack = BatchDiscoveryStack(
     f"KwccTdz{environment.capitalize()}BatchDiscoveryStack",
     env=env_eu,
     data_bucket=data_stack.data_bucket,
-    zwiftpower_secret=data_stack.zwiftpower_secret,
+    zwiftpower_login_parameter=zwiftpower_login_parameter,
     processor_lambda=compute_stack.results_processor,
     env_name=environment,
     enable_schedule=enable_schedule,

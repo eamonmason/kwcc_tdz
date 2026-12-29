@@ -50,6 +50,29 @@ class TestSignInError:
         assert body == {"signed_in": False, "events_with_results": 1}
 
 
+class TestLoginCannotBeRead:
+    @pytest.fixture(autouse=True)
+    def _login_is_denied(self, season: Season, monkeypatch: pytest.MonkeyPatch) -> None:
+        def fail() -> tuple[str, str]:
+            raise ClientError(
+                {"Error": {"Code": "AccessDeniedException"}}, "GetParameter"
+            )
+
+        monkeypatch.setattr(season._fetcher, "get_zwiftpower_credentials", fail)
+
+    def test_results_are_captured_and_the_alarm_is_raised(self, season: Season) -> None:
+        season.set_riders()
+        season.zp.add("10", RIDE, START, ("1", "B", 2700))
+        with pytest.raises(RuntimeError, match="Could not read the ZwiftPower login"):
+            season.run(2027, 1, 5, 19, 5)
+        assert season.results("1a") == {"Ann": (2700, 0)}
+        assert "45:00" in season.page("stage_1a.html")
+
+    def test_check_only_gives_the_reason(self, season: Season) -> None:
+        with pytest.raises(ClientError, match="AccessDenied"):
+            season.run(2026, 12, 30, 9, 5, check_only=True)
+
+
 def _rename_time(row: JsonObject) -> None:
     row["finish"] = row.pop("time")
 

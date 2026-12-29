@@ -18,7 +18,7 @@ from aws_cdk import aws_events_targets as targets
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_logs as logs
 from aws_cdk import aws_s3 as s3
-from aws_cdk import aws_secretsmanager as secretsmanager
+from aws_cdk import aws_ssm as ssm
 from constructs import Construct
 
 
@@ -45,7 +45,7 @@ class BatchDiscoveryStack(Stack):
         construct_id: str,
         *,
         data_bucket: s3.IBucket,
-        zwiftpower_secret: secretsmanager.ISecret | secretsmanager.Secret,
+        zwiftpower_login_parameter: str,
         processor_lambda: lambda_.Function,
         env_name: str = "prod",
         enable_schedule: bool = True,
@@ -57,6 +57,13 @@ class BatchDiscoveryStack(Stack):
             construct_id,
             env=env,
             cross_region_references=cross_region_references,
+        )
+
+        # The ZwiftPower login. CloudFormation cannot create encrypted parameters,
+        # so it is created by scripts/aws_setup.py. It uses the AWS managed key,
+        # which needs no permission of its own
+        zwiftpower_login = ssm.StringParameter.from_secure_string_parameter_attributes(
+            self, "ZwiftPowerLogin", parameter_name=zwiftpower_login_parameter
         )
 
         self._env_name = env_name
@@ -119,7 +126,7 @@ class BatchDiscoveryStack(Stack):
             memory_size=1024,
             environment={
                 "DATA_BUCKET": data_bucket.bucket_name,
-                "ZWIFTPOWER_SECRET_ARN": zwiftpower_secret.secret_arn,
+                "ZWIFTPOWER_LOGIN_PARAMETER": zwiftpower_login_parameter,
                 "PROCESSOR_LAMBDA_ARN": processor_lambda.function_arn,
             },
             log_retention=logs.RetentionDays.TWO_WEEKS,
@@ -127,7 +134,7 @@ class BatchDiscoveryStack(Stack):
 
         # Grant permissions
         data_bucket.grant_read_write(self.batch_discovery_lambda)
-        zwiftpower_secret.grant_read(self.batch_discovery_lambda)
+        zwiftpower_login.grant_read(self.batch_discovery_lambda)
         processor_lambda.grant_invoke(self.batch_discovery_lambda)
 
         # EventBridge rule for hourly execution

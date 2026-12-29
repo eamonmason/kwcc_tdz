@@ -13,7 +13,7 @@ from aws_cdk import aws_dynamodb as dynamodb
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_logs as logs
 from aws_cdk import aws_s3 as s3
-from aws_cdk import aws_secretsmanager as secretsmanager
+from aws_cdk import aws_ssm as ssm
 from aws_cdk import aws_stepfunctions as sfn
 from aws_cdk import aws_stepfunctions_tasks as tasks
 from constructs import Construct
@@ -28,7 +28,7 @@ class DiscoveryStack(Stack):
         construct_id: str,
         *,
         data_bucket: s3.IBucket,
-        zwiftpower_secret: secretsmanager.ISecret | secretsmanager.Secret,
+        zwiftpower_login_parameter: str,
         processor_lambda: lambda_.Function,
         dependencies_layer: lambda_.ILayerVersion,
         env_name: str = "prod",
@@ -40,6 +40,13 @@ class DiscoveryStack(Stack):
             construct_id,
             env=env,
             cross_region_references=cross_region_references,
+        )
+
+        # The ZwiftPower login. CloudFormation cannot create encrypted parameters,
+        # so it is created by scripts/aws_setup.py. It uses the AWS managed key,
+        # which needs no permission of its own
+        zwiftpower_login = ssm.StringParameter.from_secure_string_parameter_attributes(
+            self, "ZwiftPowerLogin", parameter_name=zwiftpower_login_parameter
         )
 
         self._env_name = env_name
@@ -70,11 +77,11 @@ class DiscoveryStack(Stack):
             memory_size=256,
             environment={
                 "DATA_BUCKET": data_bucket.bucket_name,
-                "ZWIFTPOWER_SECRET_ARN": zwiftpower_secret.secret_arn,
+                "ZWIFTPOWER_LOGIN_PARAMETER": zwiftpower_login_parameter,
             },
         )
         data_bucket.grant_read(self.load_config_lambda)
-        zwiftpower_secret.grant_read(self.load_config_lambda)
+        zwiftpower_login.grant_read(self.load_config_lambda)
 
         # 3. Discover Rider Events Lambda
         self.discover_rider_lambda = self._create_function(
@@ -86,11 +93,11 @@ class DiscoveryStack(Stack):
             memory_size=256,
             environment={
                 "STAGING_TABLE": self.staging_table.table_name,
-                "ZWIFTPOWER_SECRET_ARN": zwiftpower_secret.secret_arn,
+                "ZWIFTPOWER_LOGIN_PARAMETER": zwiftpower_login_parameter,
             },
         )
         self.staging_table.grant_write_data(self.discover_rider_lambda)
-        zwiftpower_secret.grant_read(self.discover_rider_lambda)
+        zwiftpower_login.grant_read(self.discover_rider_lambda)
 
         # 4. Aggregate Events Lambda
         self.aggregate_lambda = self._create_function(
@@ -116,11 +123,11 @@ class DiscoveryStack(Stack):
             memory_size=512,
             environment={
                 "DATA_BUCKET": data_bucket.bucket_name,
-                "ZWIFTPOWER_SECRET_ARN": zwiftpower_secret.secret_arn,
+                "ZWIFTPOWER_LOGIN_PARAMETER": zwiftpower_login_parameter,
             },
         )
         data_bucket.grant_read_write(self.fetch_event_lambda)
-        zwiftpower_secret.grant_read(self.fetch_event_lambda)
+        zwiftpower_login.grant_read(self.fetch_event_lambda)
 
         # 6. Merge and Process Lambda
         self.merge_process_lambda = self._create_function(
@@ -132,12 +139,12 @@ class DiscoveryStack(Stack):
             memory_size=512,
             environment={
                 "DATA_BUCKET": data_bucket.bucket_name,
-                "ZWIFTPOWER_SECRET_ARN": zwiftpower_secret.secret_arn,
+                "ZWIFTPOWER_LOGIN_PARAMETER": zwiftpower_login_parameter,
                 "PROCESSOR_LAMBDA_ARN": processor_lambda.function_arn,
             },
         )
         data_bucket.grant_read_write(self.merge_process_lambda)
-        zwiftpower_secret.grant_read(self.merge_process_lambda)
+        zwiftpower_login.grant_read(self.merge_process_lambda)
         processor_lambda.grant_invoke(self.merge_process_lambda)
 
         # 7. Create Step Function State Machine

@@ -7,8 +7,8 @@ from datetime import UTC, datetime
 
 from src.aws_clients import get_lambda_client as _get_lambda_client
 from src.aws_clients import get_s3_client as _get_s3_client
-from src.aws_clients import get_secretsmanager_client as _get_secretsmanager_client
 from src.config import get_tour_config
+from src.credentials import get_zwiftpower_credentials
 from src.fetcher import ZwiftPowerClient, fetch_stage_results
 from src.fetcher.events import find_tdz_race_events_with_timestamps
 from src.json_types import JsonObject
@@ -18,18 +18,6 @@ from src.processor import process_stage_results
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
-
-
-def get_zwiftpower_credentials() -> tuple[str, str]:
-    """Get ZwiftPower credentials from Secrets Manager."""
-    secret_arn = os.environ.get("ZWIFTPOWER_SECRET_ARN", "")
-    if not secret_arn:
-        raise ValueError("ZWIFTPOWER_SECRET_ARN not configured")
-
-    response = _get_secretsmanager_client().get_secret_value(SecretId=secret_arn)
-    secret = json.loads(response["SecretString"])
-
-    return str(secret.get("username", "")), str(secret.get("password", ""))
 
 
 def save_results_to_s3(
