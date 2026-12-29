@@ -94,6 +94,8 @@ kwcc_tdz/
 
 A stage opens and closes at 16:00 UTC on a Monday. A ride that starts exactly when it closes is
 too late. A stage is fetched, and shown as provisional, until 24 hours after it closes.
+New events come from two ZwiftPower lists: a live one of the last 3 days, and one of the last 7 days made
+about once an hour. If the fetcher is off for more than 7 days, older events are not found.
 Each event's results are kept in `raw/results/{tour_id}/` for every rider, and are not
 fetched again once the event is 12 hours old. Riders added late are scored from these.
 

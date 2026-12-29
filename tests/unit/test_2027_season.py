@@ -145,10 +145,42 @@ def test_zwiftpower_outage_is_reported_and_keeps_results(season: Season) -> None
     season.set_riders()
     season.zp.add("10", RIDE, utc(2027, 1, 5, 18), ("1", "B", 2700))
     season.run(2027, 1, 5, 19, 5)
-    season.zp.list_available = season.zp.results_available = False
+    season.zp.list_available = season.zp.live_list_available = False
+    season.zp.results_available = False
     with pytest.raises(RuntimeError, match="discovery failed"):
         season.run(2027, 1, 5, 19, 20)
     assert season.results("1a") == {"Ann": (2700, 0)}
+
+
+def test_events_missed_for_days_are_still_found(season: Season) -> None:
+    """The live list has only the last 3 days, so the 7-day list is needed."""
+    season.set_riders()
+    season.zp.add("10", RIDE, utc(2027, 1, 5, 18), ("1", "B", 2700))
+    season.run(2027, 1, 10, 9, 5)
+    assert season.results("1a") == {"Ann": (2700, 0)}
+
+
+def test_new_event_is_found_before_the_7_day_list_has_it(season: Season) -> None:
+    season.set_riders()
+    season.zp.add("10", RIDE, utc(2027, 1, 5, 18, 10), ("1", "B", 2700))
+    season.run(2027, 1, 5, 18, 50)
+    assert season.results("1a") == {"Ann": (2700, 0)}
+
+
+@pytest.mark.parametrize("missing", ["list_available", "live_list_available"])
+def test_one_event_list_is_enough(season: Season, missing: str) -> None:
+    season.set_riders()
+    season.zp.add("10", RIDE, utc(2027, 1, 5, 18), ("1", "B", 2700))
+    setattr(season.zp, missing, False)
+    season.run(2027, 1, 5, 19, 5)
+    assert season.results("1a") == {"Ann": (2700, 0)}
+
+
+def test_event_in_both_lists_is_counted_once(season: Season) -> None:
+    season.zp.add("10", RIDE, utc(2026, 12, 29, 18))
+    season.zp.add("11", RIDE, utc(2026, 12, 24, 18))
+    body = json.loads(season.run(2026, 12, 30, 9, 5, check_only=True)["body"])
+    assert body["events_with_results"] == 2
 
 
 def test_results_feed_failure_alone_is_reported(season: Season) -> None:

@@ -3,7 +3,7 @@
 import importlib
 import json
 from collections.abc import Iterator
-from datetime import UTC, datetime, tzinfo
+from datetime import UTC, datetime, timedelta, tzinfo
 from types import ModuleType
 from typing import TYPE_CHECKING, Self
 
@@ -46,13 +46,18 @@ def table_rows(html: str, section_id: str) -> list[list[str]]:
 
 
 class FakeZwiftPower:
-    """Serves the two ZwiftPower feeds the fetcher uses."""
+    """
+    Serves the ZwiftPower feeds the fetcher uses.
+
+    There are two lists of events: the last 7 days, made on the hour, and the
+    last 3 days, which is live.
+    """
 
     def __init__(self) -> None:
         self.events: dict[str, JsonObject] = {}
         self.results: dict[str, list[JsonObject]] = {}
         self.requests: list[str] = []
-        self.list_available = True
+        self.list_available = self.live_list_available = True
         self.results_available = True
 
     def add(
@@ -72,12 +77,25 @@ class FakeZwiftPower:
     def respond(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
         self.requests.append(path)
-        if "event_list" in path and self.list_available:
-            return httpx.Response(200, json={"data": list(self.events.values())})
+        now = Clock.current
+        if path.endswith("event_list_results_7.json") and self.list_available:
+            return self._events(7, now.replace(minute=0, second=0))
+        is_live_list = request.url.params.get("do") == "zwift_event_list_results"
+        if is_live_list and self.live_list_available:
+            return self._events(3, now)
         if path.startswith("/cache3/results/") and self.results_available:
             event_id = path.split("/")[-1].removesuffix("_view.json")
             return httpx.Response(200, json={"data": self.results[event_id]})
         return httpx.Response(403)
+
+    def _events(self, days: int, until: datetime) -> httpx.Response:
+        oldest = (until - timedelta(days=days)).timestamp()
+        events = [
+            event
+            for event in self.events.values()
+            if oldest <= event["tm"] <= until.timestamp()
+        ]
+        return httpx.Response(200, json={"data": events})
 
 
 class Clock(datetime):

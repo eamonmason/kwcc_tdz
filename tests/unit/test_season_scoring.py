@@ -73,6 +73,7 @@ def test_full_stage_1(season: Season) -> None:
         ("Di", "C", 1900),
         ("Ed", "C", 1960),
     )
+    season.run(2027, 1, 7, 9, 5)  # ZwiftPower lists events for only 7 days
     season.run(*STAGE_1_CLOSED)
 
     # Ann's fastest raw time was on Monday, so she takes that penalty
@@ -427,6 +428,7 @@ class TestStageTimes:
         ]
         for i, (name, start) in enumerate(zip(names, starts, strict=True)):
             season.zp.add(str(10 + i), RIDE, start, (name, "B", 3000))
+        season.run(2027, 1, 7, 9, 5)  # ZwiftPower lists events for only 7 days
         season.run(2027, 1, 11, 20, 5)
         assert sorted(season.results("1a")) == ["First", "Last"]
 

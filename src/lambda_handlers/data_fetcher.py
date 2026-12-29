@@ -23,10 +23,6 @@ from src.models.tour import Stage, TourConfig
 from src.persistence import EventResultsCache, RawEventStore, load_rider_registry
 from src.processor import process_stage_results
 
-# Maximum days to search for events in ZwiftPower API
-# This should be set to the maximum supported by ZwiftPower (14 days)
-RAW_EVENT_SEARCH_DAYS = 14
-
 # Most event names to look up in one run, as each needs a page request
 MAX_NAME_LOOKUPS = 50
 
@@ -313,7 +309,7 @@ def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
                 logger.error("ZwiftPower sign-in failed, trying without it")
 
             if check_only:
-                found = client.get_events_with_results(days=RAW_EVENT_SEARCH_DAYS)
+                found = client.get_events_with_results()
                 return {
                     "statusCode": 200,
                     "body": json.dumps(
@@ -335,9 +331,7 @@ def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
             all_events = raw_store.load_events()
             discovery_error = None
             try:
-                discovered = search_events_api(
-                    client, "Tour de Zwift", days=RAW_EVENT_SEARCH_DAYS
-                )
+                discovered = search_events_api(client, "Tour de Zwift")
                 all_events = raw_store.merge_events(all_events, discovered)
                 raw_store.save_events(all_events)
             except Exception as e:
