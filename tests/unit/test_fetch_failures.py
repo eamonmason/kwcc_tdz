@@ -184,7 +184,7 @@ class TestStoredCopyFaults:
         assert captured.results("1a") == BOTH
 
         captured.run(2027, 1, 6, 19, 20)
-        assert not any("results/10" in p for p in captured.zp.requests)
+        assert not any("results/10_view.json" in p for p in captured.zp.requests)
         assert captured.results("1a") == BOTH
 
     @pytest.mark.parametrize("operation", ["get_object", "put_object"])

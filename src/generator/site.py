@@ -6,7 +6,7 @@ from pathlib import Path
 
 from src.generator.render import WebsiteGenerator
 from src.models.rider import RiderRegistry
-from src.models.rides import RideSchedule, StageRides
+from src.models.rides import RideSchedule, SignUps, StageRides
 from src.models.site_state import SiteState
 from src.models.tour import STAGE_ORDER, TourConfig
 from src.processor.changes import get_places_since, update_state
@@ -31,6 +31,7 @@ def build_site(
     checked_at: datetime | None = None,
     schedule: RideSchedule | None = None,
     held_rides: dict[str, StageRides] | None = None,
+    sign_ups: SignUps | None = None,
 ) -> tuple[SiteState, list[Path]]:
     """
     Build every page, and the file that tells open pages to update.
@@ -45,10 +46,14 @@ def build_site(
         checked_at: When ZwiftPower was checked with no failure, if it was this time
         schedule: Rides to come, if known
         held_rides: Stage number -> numbers for the rides held so far
+        sign_ups: Who has signed up for the rides to come, if known
 
     Returns:
         What the website shows now, and the files written
     """
+    if schedule and sign_ups:
+        schedule.add_sign_ups(sign_ups, registry)
+
     # Stage status comes from the dates, not from which stages have results
     closed_stages = [s.number for s in tour_config.completed_stages]
     active_stages = [s.number for s in tour_config.current_stages]

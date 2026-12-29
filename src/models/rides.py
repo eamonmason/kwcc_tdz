@@ -6,6 +6,15 @@ from statistics import median_low
 from pydantic import BaseModel, Field, computed_field
 
 from src.models.result import format_time
+from src.models.rider import RiderRegistry
+
+
+class SignedUpRider(BaseModel):
+    """One of our riders who has signed up for a ride."""
+
+    rider_id: str
+    name: str
+    category: str = Field(..., description="Letter, or empty if not known")
 
 
 class UpcomingRide(BaseModel):
@@ -13,6 +22,9 @@ class UpcomingRide(BaseModel):
 
     event_id: str
     starts_at: datetime
+    signed_up: list[SignedUpRider] = Field(
+        default_factory=list, exclude=True, description="Our riders, by name"
+    )
 
     @property
     def url(self) -> str:
@@ -25,11 +37,37 @@ class UpcomingRide(BaseModel):
         return f"https://www.zwift.com/events/view/{self.event_id}"
 
 
+class SignUps(BaseModel):
+    """Which of our riders have signed up for the rides to come."""
+
+    read_at: datetime
+    all_read_at: datetime = Field(
+        ..., description="When every ride was read, not only those starting soon"
+    )
+    rides: dict[str, dict[str, str]] = Field(
+        default_factory=dict, description="Event ID -> rider ID -> category letter"
+    )
+
+
 class RideSchedule(BaseModel):
     """The rides to come for each stage, as last read from Zwift."""
 
     fetched_at: datetime
     rides: dict[str, list[UpcomingRide]] = Field(default_factory=dict)
+
+    def add_sign_ups(self, sign_ups: SignUps, registry: RiderRegistry) -> None:
+        """Add the names of our riders to each ride that they have signed up for."""
+        names = {rider.zwiftpower_id: rider.name for rider in registry.riders}
+        for ride in (ride for rides in self.rides.values() for ride in rides):
+            riders = sign_ups.rides.get(ride.event_id, {})
+            ride.signed_up = sorted(
+                (
+                    SignedUpRider(rider_id=i, name=names[i], category=category)
+                    for i, category in riders.items()
+                    if i in names
+                ),
+                key=lambda rider: rider.name.lower(),
+            )
 
     def get_upcoming(self, stage_number: str, now: datetime) -> list[UpcomingRide]:
         """Get the rides for a stage that have not started, soonest first."""

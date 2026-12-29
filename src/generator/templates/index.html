@@ -101,6 +101,7 @@
             {{ parts.ride(ride, rides_stages[0].primary_course.penalty_events, show_day=True) }}
             {% endfor %}
         </ul>
+        {{ parts.who_is_going(next_rides, 8) }}
         <p><a class="more" href="stage_{{ rides_stages[0].number }}.html#rides">All the rides to come</a></p>
     </section>
     {% endif %}

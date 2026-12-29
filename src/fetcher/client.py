@@ -392,6 +392,34 @@ class ZwiftPowerClient:
             raise errors[0]
         return list(events.values())
 
+    def get_sign_ups(self, event_id: str) -> list[dict[str, Any]] | None:
+        """
+        Get who has signed up for an event.
+
+        Returns:
+            A row for each rider, or None if ZwiftPower has not made the list yet
+
+        Raises:
+            ZwiftPowerError: If ZwiftPower could not be read
+        """
+        path = f"/cache3/results/{event_id}_signups.json"
+        try:
+            data = self.get(path, retry=False).json()
+        except ZwiftPowerConnectionError as e:
+            cause = e.__cause__
+            # ZwiftPower also answers 403 for a file that does not exist
+            if isinstance(cause, httpx.HTTPStatusError) and (
+                cause.response.status_code in (403, 404)
+            ):
+                return None
+            raise
+        except ValueError as e:
+            raise ZwiftPowerParseError(f"Sign-ups are not JSON: {e}") from e
+        rows = data.get("data") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            raise ZwiftPowerParseError("Sign-ups are not a list")
+        return [row for row in rows if isinstance(row, dict)]
+
     def get_event_results(self, event_id: str | int) -> list[dict[str, Any]]:
         """
         Get results for a specific event, from the results cache if current.

@@ -75,6 +75,9 @@ class FakeZwiftPower:
         self.requests: list[str] = []
         self.list_available = self.live_list_available = True
         self.results_available = True
+        # Event ID -> {rider ID: number of the category}. Others give 403
+        self.sign_ups: dict[str, dict[str, int]] = {}
+        self.sign_ups_status = 403
 
     def add(
         self,
@@ -99,6 +102,15 @@ class FakeZwiftPower:
         is_live_list = request.url.params.get("do") == "zwift_event_list_results"
         if is_live_list and self.live_list_available:
             return self._events(3, now)
+        if path.endswith("_signups.json"):
+            riders = self.sign_ups.get(path.split("/")[-1].split("_")[0])
+            if riders is None:
+                return httpx.Response(self.sign_ups_status)
+            rows = [
+                {"zwid": int(r) if r.isdigit() else r, "label": str(label)}
+                for r, label in riders.items()
+            ]
+            return httpx.Response(200, json={"data": rows})
         if path.startswith("/cache3/results/") and self.results_available:
             event_id = path.split("/")[-1].removesuffix("_view.json")
             return httpx.Response(200, json={"data": self.results[event_id]})

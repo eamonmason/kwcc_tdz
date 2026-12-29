@@ -126,9 +126,9 @@ def test_settled_events_are_not_fetched_again(season: Season) -> None:
     season.set_riders()
     season.zp.add("10", RIDE, utc(2027, 1, 5, 6), ("1", "B", 2700))
     season.run(2027, 1, 5, 19, 5)
-    assert any("results/10" in p for p in season.zp.requests)
+    assert any("results/10_view.json" in p for p in season.zp.requests)
     season.run(2027, 1, 5, 19, 20)
-    assert not any("results/10" in p for p in season.zp.requests)
+    assert not any("results/10_view.json" in p for p in season.zp.requests)
     assert season.results("1a") == {"Ann": (2700, 0)}
 
 

@@ -20,16 +20,53 @@
 <p class="category">Choose category <b>{{ letter }}</b></p>
 {% endmacro %}
 
-{# A ride to come. It opens in the Zwift app on a phone, or on zwift.com #}
+{# A ride to come. It opens in the Zwift app on a phone, or on zwift.com. The
+   browser marks the ones that its rider has signed up for, using data-signed-up #}
 {% macro ride(ride, penalty_events, show_day=False) %}
 {% set penalty = ride.starts_at|start_penalty(penalty_events) %}
-<li><a class="ride" href="{{ ride.url }}">
+<li><a class="ride{{ ' has-riders' if ride.signed_up }}" href="{{ ride.url }}"
+    {%- if ride.signed_up %} data-signed-up="{% for rider in ride.signed_up %}{{ rider.rider_id }}:{{ rider.category }} {% endfor %}" data-letters="{{ ride_letters }}"{% endif %}>
     <time datetime="{{ ride.starts_at.isoformat() }}">{{ ride.starts_at|clock }}</time>
     <span class="{{ 'sub' if show_day else 'visually-hidden' }}">{{ ride.starts_at.strftime("%a %-d %b") }}</span>
     {% if penalty %}
     <span class="sub penalty">+{{ penalty|in_words }}</span>
     {% endif %}
+    {% if ride.signed_up %}
+    <span class="sub going">{{ ride.signed_up|count }} going</span>
+    <span class="sub you" hidden></span>
+    {% endif %}
 </a></li>
+{% endmacro %}
+
+{# What the colours mean, and who has signed up for each ride #}
+{% macro who_is_going(rides, most) %}
+{% set rides = rides|selectattr("signed_up")|list %}
+{% if rides %}
+<h3>Who’s going</h3>
+<p class="note">Rides with our riders are in blue. If you have chosen your name on the home page, the ones you have signed up for are in red. New sign-ups can take up to an hour to show.</p>
+{{ going_list(rides[:most]) }}
+{% if rides|count > most %}
+<details id="who-is-going">
+    <summary>Show {{ rides|count - most }} more</summary>
+    {{ going_list(rides[most:]) }}
+</details>
+{% endif %}
+{% endif %}
+{% endmacro %}
+
+{% macro going_list(rides) %}
+<ul class="going-list">
+    {% for ride in rides %}
+    <li>
+        <time datetime="{{ ride.starts_at.isoformat() }}">{{ ride.starts_at.strftime("%a %-d %b") }}, {{ ride.starts_at|clock }}</time>
+        <span>
+            {%- for rider in ride.signed_up -%}
+            <span class="goer" data-rider-id="{{ rider.rider_id }}">{{ rider.name }}{% if rider.category %} ({{ rider.category }}{{ ", does not count" if rider.category not in ride_letters }}){% endif %}</span>{{ ", " if not loop.last }}
+            {%- endfor -%}
+        </span>
+    </li>
+    {% endfor %}
+</ul>
 {% endmacro %}
 
 {% macro place(position) %}

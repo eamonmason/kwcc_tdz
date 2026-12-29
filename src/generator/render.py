@@ -18,7 +18,7 @@ from src.models.rider import RiderRegistry
 from src.models.rides import RideSchedule, StageRides, UpcomingRide
 from src.models.site_state import SiteState
 from src.models.standings import GCStandings, TourStandings
-from src.models.tour import STAGE_ORDER, TOTAL_STAGES, TourConfig
+from src.models.tour import STAGE_ORDER, TOTAL_STAGES, Stage, TourConfig
 from src.persistence.results_cache import is_settled
 from src.processor.changes import (
     PlacesSince,
@@ -115,6 +115,15 @@ def _describe_penalties(events: Sequence[PenaltyEvent]) -> str:
         f"Rides that start at about {' or '.join(starts)} GMT on a {day_name[day]} "
         f"have {_describe_length(seconds)} added."
         for (day, seconds), starts in clocks.items()
+    )
+
+
+def _get_ride_letters(tour_config: TourConfig, stage: Stage | None) -> str:
+    """Get the categories that count in a stage's rides, such as "BC" for 1a and 1b."""
+    return "".join(
+        s.primary_course.option_letter
+        for s in tour_config.stages
+        if stage and s.start_datetime == stage.start_datetime and s.primary_course
     )
 
 
@@ -377,6 +386,7 @@ class WebsiteGenerator:
             if rides_stage
             else [],
             "rides_stages": rides_stages,
+            "ride_letters": _get_ride_letters(tour_config, rides_stage),
             "rider_cards": cards,
             "recent_changes": changes[:RECENT_CHANGES],
             "older_changes": changes[RECENT_CHANGES:][:OLDER_CHANGES],
@@ -621,6 +631,7 @@ class WebsiteGenerator:
             "uncategorized_results": uncategorized_results or [],
             "is_provisional": is_provisional,
             "unsettled": unsettled,
+            "ride_letters": _get_ride_letters(tour_config, stage),
             "next_rides": (upcoming_rides or [])[:NEXT_RIDES],
             "all_rides": upcoming_rides or [],
             "ride_days": _group_by_day(upcoming_rides or []),

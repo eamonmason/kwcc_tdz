@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from botocore.exceptions import ClientError
 
-from src.models.rides import RideSchedule, StageRides
+from src.models.rides import RideSchedule, SignUps, StageRides
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
@@ -13,6 +13,11 @@ if TYPE_CHECKING:
 def ride_schedule_key(tour_id: str) -> str:
     """Get where the rides to come are kept."""
     return f"schedule/{tour_id}/rides.json"
+
+
+def sign_ups_key(tour_id: str) -> str:
+    """Get where the sign-ups for the rides to come are kept."""
+    return f"schedule/{tour_id}/sign_ups.json"
 
 
 def stage_rides_key(tour_id: str, stage_number: str) -> str:
@@ -35,6 +40,12 @@ def load_ride_schedule(
     """Load the rides to come, or None if they have not been read yet."""
     body = _read(s3_client, bucket, ride_schedule_key(tour_id))
     return RideSchedule.model_validate_json(body) if body else None
+
+
+def load_sign_ups(s3_client: "S3Client", bucket: str, tour_id: str) -> SignUps | None:
+    """Load who has signed up, or None if that has not been read yet."""
+    body = _read(s3_client, bucket, sign_ups_key(tour_id))
+    return SignUps.model_validate_json(body) if body else None
 
 
 def load_stage_rides(

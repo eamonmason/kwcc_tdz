@@ -17,6 +17,7 @@ from src.fetcher.events import (
 )
 from src.fetcher.exceptions import ZwiftPowerEventNotFoundError
 from src.fetcher.schedule import fetch_schedule
+from src.fetcher.sign_ups import choose_rides, fetch_sign_ups
 from src.json_types import JsonObject
 from src.models import DEFAULT_PENALTY_CONFIG, RiderRegistry, StageResult
 from src.models.penalty import as_utc
@@ -27,9 +28,11 @@ from src.persistence import (
     RawEventStore,
     load_ride_schedule,
     load_rider_registry,
+    load_sign_ups,
     put_if_changed,
     ride_schedule_key,
     run_lock,
+    sign_ups_key,
     stage_rides_key,
 )
 from src.processor import process_stage_results
@@ -322,6 +325,61 @@ def refresh_schedule(
     return "; ".join(problems) or None
 
 
+def refresh_sign_ups(
+    tour_config: TourConfig,
+    data_bucket: str,
+    scheduled: bool,
+    client: ZwiftPowerClient | None = None,
+) -> None:
+    """
+    Update who has signed up for the rides to come, if it is time to.
+
+    Results matter more, so a failure here is only logged.
+
+    Args:
+        tour_config: Tour configuration
+        data_bucket: S3 bucket for data storage
+        scheduled: Whether this is one of the runs every few minutes
+        client: ZwiftPower client that has signed in. Without one, this signs in
+            only if there is something to read
+    """
+    tour_id = tour_config.tour_id
+    try:
+        schedule = load_ride_schedule(s3_client, data_bucket, tour_id)
+        registry = load_rider_registry(
+            s3_client, data_bucket, tour_config.config_prefix
+        )
+        if not schedule or not registry.riders:
+            return
+        now = datetime.now(UTC)
+        stored = load_sign_ups(s3_client, data_bucket, tour_id)
+        rides, is_all = choose_rides(
+            (ride for rides in schedule.rides.values() for ride in rides),
+            stored,
+            now,
+            scheduled,
+        )
+        if not rides:
+            return
+
+        rider_ids = {rider.zwiftpower_id for rider in registry.riders}
+        if client:
+            found = fetch_sign_ups(client, rides, is_all, rider_ids, stored, now)
+        else:
+            with ZwiftPowerClient(*get_zwiftpower_credentials()) as new_client:
+                if not new_client.authenticate():
+                    logger.error("ZwiftPower sign-in failed: no sign-ups read")
+                    return
+                found = fetch_sign_ups(
+                    new_client, rides, is_all, rider_ids, stored, now
+                )
+        put_if_changed(
+            s3_client, data_bucket, sign_ups_key(tour_id), found.model_dump_json()
+        )
+    except Exception as e:
+        logger.exception(f"Could not update the sign-ups: {e}")
+
+
 def fetch_stages(
     tour_config: TourConfig,
     stages: list[Stage],
@@ -437,6 +495,9 @@ def fetch_stages(
                 logger.exception(f"Stage {stage.number} failed: {e}")
                 stage_errors.append(stage.number)
 
+        if signed_in:
+            refresh_sign_ups(tour_config, data_bucket, scheduled, client)
+
     failure = None
     if login_error:
         failure = "Could not read the ZwiftPower login"
@@ -502,6 +563,8 @@ def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
         if not stages:
             logger.info("No stages to fetch")
             problem = refresh_schedule(tour_config, data_bucket, scheduled)
+            if tour_config.upcoming_stages:
+                refresh_sign_ups(tour_config, data_bucket, scheduled)
             # Keep the website up to date, and restore it if files are missing
             invoke_processor_lambda(datetime.now(UTC))
             if problem:
