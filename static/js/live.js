@@ -9,6 +9,7 @@
     const pollMs = Number(document.body.dataset.pollSeconds) * 1000;
     const pageName = location.pathname.split('/').pop() || 'index.html';
     const status = document.getElementById('live-status');
+    const lateBar = document.getElementById('late-bar');
     const news = document.getElementById('live-news');
     let live = null;
 
@@ -52,19 +53,19 @@
         const today = checked.toDateString() === new Date().toDateString();
         const when = today ? time : `${time} on ${day}`;
 
-        status.classList.toggle('live', live.in_progress && !late);
-        if (late !== status.classList.contains('late')) {
+        status.classList.toggle('on', live.in_progress && !late);
+        if (late === lateBar.hidden) {
             news.textContent = late ? 'Results are late.' : 'Results are up to date.';
         }
+        lateBar.hidden = !late;
+        lateBar.textContent = `No answer from ZwiftPower since ${when}. New times may be missing.`;
         status.classList.toggle('late', late);
         if (late) {
-            status.textContent = `No answer from ZwiftPower since ${when}. New times may be missing.`;
+            status.textContent = 'Late';
         } else if (!live.in_progress) {
-            status.textContent = `Last checked at ${when}. No stage is open.`;
-        } else if (minutes < 1) {
-            status.textContent = 'Live. Checked less than a minute ago.';
+            status.textContent = `Checked at ${when}`;
         } else {
-            status.textContent = `Live. Checked ${minutes} minute${minutes === 1 ? '' : 's'} ago.`;
+            status.textContent = minutes < 1 ? 'Live, just checked' : `Live, ${minutes} min ago`;
         }
     }
 

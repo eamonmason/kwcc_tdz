@@ -4,6 +4,7 @@ import json
 from datetime import timedelta
 
 import pytest
+from bs4 import BeautifulSoup
 
 from src.models.tour import Stage, TourConfig
 from tests.unit.conftest import Season, utc
@@ -195,9 +196,14 @@ def test_results_feed_failure_alone_is_reported(season: Season) -> None:
 def test_website_before_the_tour_starts(season: Season) -> None:
     season.run(2026, 12, 30, 9, 5)
     index = season.page("index.html")
-    assert "Starts 4 January 2027" in index
-    assert "4 January to 15 February 2027" in index
-    assert "Complete" not in index
+    text = " ".join(BeautifulSoup(index, "lxml").get_text(" ").split())
+    assert "First stop: Watopia" in text
+    assert "Tempus Fugit 19.7 km with 34 m of climbing Opens at 4pm" in text
+    assert "4pm on Monday 4 January" in text
+    rule = "Rides that start at about 5pm or 6pm GMT on a Monday have 1 minute added."
+    assert rule in text
+    assert "No results yet" not in text
+    assert "Finished" not in text
     assert "Tour de Zwift 2026" not in index
 
 

@@ -270,9 +270,9 @@ class TestPagesUpdate:
         season.set_riders(riders(Ann="A3 F"))
         season.zp.add("10", RIDE, START, ("Ann", "B", 3000))
         season.run(2027, 1, 6, 6, 57)
-        assert 'class="provisional-time"' in season.page("stage_1a.html")
+        assert 'provisional-time">Provisional<' in season.page("stage_1a.html")
         season.run(2027, 1, 6, 7, 3)
-        assert 'class="provisional-time"' not in season.page("stage_1a.html")
+        assert 'provisional-time">Provisional<' not in season.page("stage_1a.html")
 
 
 class TestWhatsChanged:
@@ -418,7 +418,7 @@ class TestFindMe:
         assert "1:40 behind Ann" in middle
         # Cat has the same raw time as Ann, and 5 minutes of handicap
         assert "3:20 ahead of Cat" in middle
-        assert "2nd in the women's GC" in middle
+        assert "2nd in the women" in middle
         assert "Leading Group A" in card(season, "Ann")
         assert "Leading Group B" in card(season, "Pat")
 
@@ -433,9 +433,9 @@ class TestFindMe:
         season.zp.add("10", RIDE, START, ("Ann", "B", 3000))
         season.run(2027, 1, 5, 20, 3)
         text = card(season, "Ann")
-        assert "Stage 1a 50:00, 1st" in text
-        assert "Stage 1b Still to ride, by Mon 11 Jan, 16:00" in text
-        assert "Stage 2 Opens Mon 11 Jan" in text
+        assert "Stage 1a 1st 50:00" in text
+        assert "Stage 1b To ride by 11 Jan" in text
+        assert "Stage 2 Opens 11 Jan" in text
         assert card(season, "Bea").startswith("No results yet")
 
     def test_not_yet_ridden_the_open_stage(self, season: Season) -> None:
@@ -448,7 +448,7 @@ class TestFindMe:
         text = card(season, "Ann")
         assert text.startswith("2nd in Group A after Stage 1b")
         assert "Others in your group have ridden Stage 2" in text
-        assert "Stage 1b Missed: takes 28:20" in text
+        assert "Stage 1b Missed 28:20" in text
 
     def test_no_group_yet(self, season: Season) -> None:
         season.set_riders({"riders": [{"name": "Ann", "zwiftpower_id": "Ann"}]})
@@ -456,7 +456,7 @@ class TestFindMe:
         season.run(2027, 1, 5, 20, 3)
         text = card(season, "Ann")
         assert text.startswith("Not in a group yet")
-        assert "Stage 1a 50:00" in text
+        assert "Stage 1a Ridden 50:00" in text
 
     def test_cards_match_the_gc_page(self, season: Season) -> None:
         """Every rider's place and total must be the same on both pages."""

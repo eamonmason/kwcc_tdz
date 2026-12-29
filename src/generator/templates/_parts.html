@@ -1,0 +1,42 @@
+{# Parts used on more than one page #}
+
+{# The world a stage is in. Text goes over the sky, so it must stay short #}
+{% macro scene(world, class="") %}
+<div class="hero {{ class }}{{ ' world-' ~ world|scene if world|scene }}">
+    {% if world|scene %}
+    <img class="scene" src="{{ assets }}/images/{{ world|scene }}.svg" alt="">
+    {% endif %}
+    <div class="container">
+        <div class="hero-text">
+            {{ caller() }}
+        </div>
+    </div>
+    <div class="road" aria-hidden="true"></div>
+</div>
+{% endmacro %}
+
+{% macro place(position) %}
+<span class="place"><b>{{ position }}</b></span>
+{% endmacro %}
+
+{% macro rider(name, handicap_group, guest) %}
+<span class="name">{{ name }}</span>
+<span class="sub">{{ handicap_group or "No group yet" }}{{ ", guest" if guest }}</span>
+{% endmacro %}
+
+{% macro place_heading() %}
+<th scope="col" class="position">Place</th>
+{% endmacro %}
+
+{% macro left_out(gc) %}
+{% if gc and gc.left_out %}
+<p class="note">{{ gc.left_out|list_stages|capitalize }} {{ "is" if gc.left_out|length == 1 else "are" }} left out, because only one group has ridden {{ "it" if gc.left_out|length == 1 else "them" }}.</p>
+{% endif %}
+{% endmacro %}
+
+{% macro guest_filter() %}
+<p class="guest-filter">
+    <input type="checkbox" id="global-show-guests" checked>
+    <label for="global-show-guests">Show guest riders</label>
+</p>
+{% endmacro %}

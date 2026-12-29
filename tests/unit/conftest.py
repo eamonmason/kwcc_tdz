@@ -21,7 +21,6 @@ if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
 
 DATA, SITE, REGION = "test-data", "test-site", "eu-west-1"
-MEDALS = {"\U0001f947": "1", "\U0001f948": "2", "\U0001f949": "3"}
 
 RIDERS: JsonObject = {
     "riders": [
@@ -44,17 +43,21 @@ def _signed_out(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def table_rows(html: str, section_id: str) -> list[list[str]]:
     """
-    Get the text of each cell in a section's table, with medals as numbers.
+    Get each row of a section's table: place, rider, time or total, gap, stages.
 
-    The "Provisional" labels are left out, so that names can be compared.
+    The rider's name is followed by "Guest" for a guest, and "*" for a penalty.
     """
     section = BeautifulSoup(html, "lxml").find(id=section_id)
-    for label in section.select(".provisional-time") if section else []:
-        label.decompose()
     rows = []
     for row in section.select("tbody tr") if section else []:
-        cells = [" ".join(c.get_text(" ", strip=True).split()) for c in row("td")]
-        rows.append([MEDALS.get(cells[0], cells[0]), *cells[1:]])
+        cells = [list(cell.stripped_strings) for cell in row(["td", "th"])]
+        place, (name, details, *_), time, gap, *stages = cells
+        if "guest" in details:
+            name += " Guest"
+        if row.select(".penalty"):
+            name += " *"
+        times = [" ".join(" ".join(cell).split()) for cell in stages]
+        rows.append([place[0], name, time[0], gap[0], *times])
     return rows
 
 
@@ -191,7 +194,7 @@ class Season:
     def gc_table(self, stage: str, table: str) -> dict[str, tuple[str, str, str]]:
         """Get {rider: (position, total, gap)} from the GC after a stage."""
         rows = table_rows(self.page("gc.html"), f"{table}-stage-{stage}")
-        return {r[1]: (r[0], r[3], r[4]) for r in rows}
+        return {r[1]: (r[0], r[2], r[3]) for r in rows}
 
     def page(self, name: str) -> str:
         return self.s3.get_object(Bucket=SITE, Key=name)["Body"].read().decode()

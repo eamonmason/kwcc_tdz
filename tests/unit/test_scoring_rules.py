@@ -508,7 +508,7 @@ class TestBrowserRanking:
         const positions = rankTable(table, guests);
         return rows.map(r => [
             r.id, positions[r.id] ?? null, r.cells['.gap'].textContent ?? null,
-            r.classList.contains('hidden'),
+            r.classList.contains('guest-hidden'),
         ]);
     };
     console.log(JSON.stringify([show(true), show(false)]));

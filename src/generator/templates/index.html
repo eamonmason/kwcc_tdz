@@ -1,74 +1,48 @@
 {% extends "base.html" %}
+{% import "_parts.html" as parts with context %}
+{% set here = "home" %}
 
-{% block title %}KWCC {{ tour_name }} - Home{% endblock %}
-
-{% block extra_head %}
-<style>
-    .position-change {
-        font-size: 0.75em;
-        margin-left: 0.3rem;
-        font-weight: normal;
-    }
-
-    .position-up {
-        color: #1b7532;
-    }
-
-    .position-down {
-        color: #b52533;
-    }
-</style>
-{% endblock %}
+{% block title %}KWCC {{ tour_name }}{% endblock %}
 
 {% macro home_table(id, title, gc, position_changes) %}
-    <section class="group-standings" id="{{ id }}">
-        <h3>{{ title }}</h3>
-        {% if gc and gc.standings %}
-        <table class="results-table">
-            <thead>
-                <tr>
-                    <th>Pos</th>
-                    <th>Rider</th>
-                    <th>Handicap</th>
-                    <th>Total Time</th>
-                    <th>Gap</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for standing in gc.standings[:10] %}
-                <tr class="{% if standing.position <= 3 %}top-three{% endif %}" data-rider-id="{{ standing.rider_id }}">
-                    <td class="position">
-                        {{ standing.position }}
-                        {% if position_changes and standing.rider_id in position_changes %}
-                            {% set prev_pos = position_changes[standing.rider_id] %}
-                            {% set change = prev_pos - standing.position %}
-                            {% if change > 0 %}
-                                <span class="position-change position-up" title="Up {{ change }} from previous stage">(&#8593;{{ change }})</span>
-                            {% elif change < 0 %}
-                                <span class="position-change position-down" title="Down {{ change|abs }} from previous stage">(&#8595;{{ change|abs }})</span>
-                            {% endif %}
-                        {% endif %}
-                    </td>
-                    <td class="rider-name">
-                        {{ standing.rider_name }}{% if standing.guest %} (guest){% endif %}
-                    </td>
-                    <td class="handicap">{{ standing.handicap_group }}</td>
-                    <td class="time">{{ standing.total_time_display }}</td>
-                    <td class="gap">{{ standing.gap_display }}</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-        {% if gc.standings|length > 10 %}
-        <p class="view-all"><a href="gc.html">View all {{ gc.standings|length }} riders &rarr;</a></p>
-        {% endif %}
-        {% else %}
-        <p class="no-results">No results yet</p>
-        {% endif %}
-        {% if gc and gc.left_out %}
-        <p class="panel-note">{{ gc.left_out|list_stages|capitalize }} {{ "is" if gc.left_out|length == 1 else "are" }} left out, because only one group has ridden {{ "it" if gc.left_out|length == 1 else "them" }}.</p>
-        {% endif %}
-    </section>
+<section class="standings" id="{{ id }}">
+    {% if gc and gc.standings %}
+    <table>
+        <caption>{{ title }}</caption>
+        <thead>
+            <tr>
+                {{ parts.place_heading() }}
+                <th scope="col">Rider</th>
+                <th scope="col" class="figure">Total</th>
+                <th scope="col" class="figure">Gap</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for standing in gc.standings[:10] %}
+            {% set change = position_changes.get(standing.rider_id, standing.position) - standing.position %}
+            <tr{% if standing.position == 1 %} class="first"{% endif %} data-rider-id="{{ standing.rider_id }}">
+                <td class="position">
+                    {{ parts.place(standing.position) }}
+                    {% if change %}
+                    <span class="move {{ 'up' if change > 0 else 'down' }}"><span class="visually-hidden">{{ "up" if change > 0 else "down" }}</span> {{ change|abs }}</span>
+                    {% endif %}
+                </td>
+                <th scope="row" class="rider-name">{{ parts.rider(standing.rider_name, standing.handicap_group, standing.guest) }}</th>
+                <td class="figure time">{{ standing.total_time_display }}</td>
+                <td class="figure gap">{{ standing.gap_display }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% if gc.standings|length > 10 %}
+    <p><a class="more" href="gc.html">All {{ gc.standings|length }} riders in {{ title }}</a></p>
+    {% endif %}
+    {% else %}
+    <h3>{{ title }}</h3>
+    <p class="empty">No results yet</p>
+    {% endif %}
+    {{ parts.left_out(gc) }}
+</section>
 {% endmacro %}
 
 {% macro change_list(changes) %}
@@ -83,92 +57,118 @@
 {% endmacro %}
 
 {% block content %}
-<div class="hero">
-    <h2>{{ tour_name }}</h2>
-    <p class="tour-dates">{{ tour_dates }}</p>
-    {% if is_stage_in_progress %}
-    <div class="status-banner provisional">
-        <span class="status-icon">&#9888;</span>
-        Provisional Results - {% if active_stages|length > 1 %}Stages {% for s in active_stages %}{{ s.number }}{% if not loop.last %} &amp; {% endif %}{% endfor %}{% else %}Stage {{ current_stage }}{% endif %} in progress
-    </div>
-    {% elif not tour_started %}
-    <div class="status-banner">
-        Starts {{ next_stage.start_date.strftime('%-d %B %Y') }}
-    </div>
-    {% elif is_provisional %}
-    <div class="status-banner">
-        <span class="status-icon">&#10003;</span>
-        Stage {{ current_stage }} Complete{% if next_stage %} - Stage {{ next_stage.number }} starts {{ next_stage.start_date.strftime('%-d %B') }}{% endif %}
-    </div>
-    {% else %}
-    <div class="status-banner final">
-        <span class="status-icon">&#10003;</span>
-        Final results (unofficial)
-    </div>
-    {% endif %}
-</div>
-
-{% if rider_cards %}
-{% include "_my_rider.html" %}
-{% endif %}
-
-{% if recent_changes %}
-<section class="panel changes" id="changes">
-    <h3>What's changed</h3>
-    {{ change_list(recent_changes) }}
-    {% if older_changes %}
-    <details id="older-changes">
-        <summary>Show earlier changes</summary>
-        {{ change_list(older_changes) }}
-    </details>
-    {% endif %}
-    <p class="panel-note">Times are GMT, and show when each change reached this site.</p>
-</section>
-{% endif %}
-
-<div class="gc-summary">
-    {{ home_table("group-a", "Group A - GC Standings", group_a, position_changes_a) }}
-    {{ home_table("group-b", "Group B - GC Standings", group_b, position_changes_b) }}
-    {{ home_table("women-gc", "Women's GC", women_gc, position_changes_women) }}
-</div>
-
-<section class="stages-overview">
-    <h3>Stage Overview</h3>
-    <div class="stages-grid">
-        {% for stage in stages %}
-        <a href="stage_{{ stage.number }}.html" class="stage-card {% if stage.is_active %}active{% elif stage.is_complete %}complete{% else %}upcoming{% endif %}">
-            <div class="stage-number">Stage {{ stage.number }}</div>
-            <div class="stage-name">{{ stage.name }}</div>
-            <div class="stage-route">{{ stage.display_route }}</div>
-            <div class="stage-info">{{ stage.display_distance_km }}km | {{ stage.display_elevation_m }}m</div>
-            {% if stage.is_active %}
-            <span class="stage-status">IN PROGRESS</span>
-            {% elif stage.is_complete %}
-            <span class="stage-status">COMPLETE</span>
-            {% else %}
-            <span class="stage-status">Opens {{ stage.start_date.strftime('%-d %B') }}</span>
-            {% endif %}
-        </a>
+{% set shown = open_stages or next_stages or stages[-1:] %}
+<div class="top">
+    {% call parts.scene(shown[0].name) %}
+        {% if open_stages %}
+        <h2>{{ shown|map(attribute="number")|list|list_stages }}: {{ shown[0].name }}</h2>
+        {% elif next_stages %}
+        <h2>{{ "First stop" if not tour_started else "Next stop" }}: {{ shown[0].name }}</h2>
+        {% elif is_provisional %}
+        <h2>All {{ total_stages }} stages are closed</h2>
+        <p>The last results can still change.</p>
+        {% else %}
+        <h2>Final results (unofficial)</h2>
+        <p>All {{ total_stages }} stages are finished.</p>
+        {% endif %}
+        {% if open_stages or next_stages %}
+        {% for stage in shown %}
+        <p class="route"><a href="stage_{{ stage.number }}.html">{{ stage.display_route }}</a></p>
+        <p>{{ stage.display_distance_km }} km with {{ stage.display_elevation_m }} m of climbing</p>
         {% endfor %}
-    </div>
-</section>
+        {% if open_stages %}
+        <p><strong>Open</strong> until {{ shown[0].end_datetime|clock_day }}</p>
+        {% else %}
+        <p><strong>Opens</strong> at {{ shown[0].start_datetime|clock_day }}</p>
+        {% endif %}
+        {% endif %}
+    {% endcall %}
+    {% if rider_cards %}
+    {% include "_my_rider.html" %}
+    {% endif %}
+</div>
 
-<section class="handicap-info">
-    <h3>Handicap System</h3>
-    <div class="handicap-tables">
-        {% for race_group in ("A", "B") %}
-        <div class="handicap-group">
-            <h4>Group {{ race_group }}</h4>
-            <table>
-                {% for group, minutes in handicaps.items() if group[0] == race_group %}
-                <tr><td>{{ group }}{{ " (Fastest)" if loop.first else " (Scratch)" if not minutes }}</td><td>+{{ "%g"|format(minutes) }} minute{{ "" if minutes == 1 else "s" }}</td></tr>
-                {% endfor %}
-            </table>
+<div class="container">
+    {% if tour_started %}
+    <section class="block">
+        <h2>Overall standings</h2>
+        {% if is_provisional %}
+        <p class="note">Provisional. Times can still change, and handicaps are included.</p>
+        {% endif %}
+        <div class="three">
+            {{ home_table("group-a", "Group A", group_a, position_changes_a) }}
+            {{ home_table("group-b", "Group B", group_b, position_changes_b) }}
+            {{ home_table("women-gc", "Women", women_gc, position_changes_women) }}
         </div>
-        {% endfor %}
+        <p><a class="more" href="gc.html">Full standings, with every stage time</a></p>
+    </section>
+    {% else %}
+    <section class="block">
+        <h2>Make your ride count</h2>
+        <ul class="facts">
+            <li>Join a group ride in the right category for the stage. Races do not count.</li>
+            <li>Share your results with ZwiftPower in <a href="https://my.zwift.com/profile/connections">your Zwift connections</a>. If you do not, they will not appear here.</li>
+            {% if penalty_rule %}
+            <li>{{ penalty_rule }}</li>
+            {% endif %}
+            <li>You can ride a stage more than once. Your fastest ride counts.</li>
+        </ul>
+    </section>
+    {% endif %}
+
+    <div class="split">
+        {% if recent_changes %}
+        <section class="block changes" id="changes">
+            <h2>What’s changed</h2>
+            {{ change_list(recent_changes) }}
+            {% if older_changes %}
+            <details id="older-changes">
+                <summary>Show earlier changes</summary>
+                {{ change_list(older_changes) }}
+            </details>
+            {% endif %}
+            <p class="note">Times are GMT, and show when each change reached this site.</p>
+        </section>
+        {% endif %}
+        <section class="block">
+            <h2>Handicaps</h2>
+            <div class="handicaps">
+                {% for race_group in ("A", "B") %}
+                <table>
+                    <caption>Group {{ race_group }}</caption>
+                    <tbody>
+                        {% for group, minutes in handicaps.items() if group[0] == race_group %}
+                        <tr><th scope="row">{{ group }}</th><td class="figure">{% if minutes %}+{{ "%g"|format(minutes) }} minute{{ "" if minutes == 1 else "s" }}{% else %}None{% endif %}</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                {% endfor %}
+            </div>
+            <p class="note">Your handicap is added once, to your total. If you miss a stage, you take the slowest time in your group. While a stage is open, only riders who have ridden it are ranked.</p>
+        </section>
     </div>
-    <p class="handicap-note">
-        <strong>GC Rule:</strong> Your handicap is added once to your total time. If you miss a stage, you take the slowest stage time in your group. While a stage is open, only riders who have ridden it are ranked.
-    </p>
-</section>
+
+    <section class="block tour">
+        <h2>The stages</h2>
+        <p class="note">Each wedge is drawn to scale. Its width is the distance and its height is the climbing. It is not the route profile.</p>
+        <ol style="--highest:{{ stages|map(attribute='display_elevation_m')|max }}">
+            {% for stage in stages %}
+            <li class="{{ 'open' if stage.is_active }}{{ ' world-' ~ stage.name|scene if stage.name|scene }}" style="--km:{{ stage.display_distance_km }};--m:{{ stage.display_elevation_m }}">
+                <a href="stage_{{ stage.number }}.html">
+                    <span class="wedge"></span>
+                    <span class="stage-text">
+                        <span class="stage-name">{{ stage.number }}. {{ stage.display_route }}</span>
+                        <span class="stage-world">{{ stage.name }}</span>
+                        <span class="stage-size">{{ stage.display_distance_km }}&nbsp;km, {{ stage.display_elevation_m }}&nbsp;m&nbsp;up</span>
+                        {% if stage.primary_course %}
+                        <span class="stage-category">category&nbsp;{{ stage.primary_course.option_letter }}</span>
+                        {% endif %}
+                        <span class="stage-when"><b>{% if stage.is_active %}Open now{% elif stage.is_complete %}Finished{% else %}Opens {{ stage.start_date.strftime('%a %-d %b') }}{% endif %}</b></span>
+                    </span>
+                </a>
+            </li>
+            {% endfor %}
+        </ol>
+    </section>
+</div>
 {% endblock %}

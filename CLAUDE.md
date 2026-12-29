@@ -60,7 +60,7 @@ kwcc_tdz/
 │   ├── app.py          # CDK app entry point
 │   ├── edge/           # Password check that CloudFront runs
 │   └── stacks/         # DataStack, ComputeStack, GitHubActionsStack
-├── static/             # CSS/JS assets
+├── static/             # Styles, scripts, font and pictures
 ├── tests/unit/         # Unit tests
 └── .github/workflows/  # GitHub Actions
 ```
@@ -124,6 +124,15 @@ ignored after 15 minutes in case a run was cut off. Manual runs always go ahead.
 - `state/{tour_id}/site.json` holds what the website showed last time. "What's changed" comes from comparing it with now. If the file is missing, the next run lists no changes and starts again
 - "Find me" cards are in the home page for every rider, and hidden. The browser remembers the choice, so nothing is sent
 - Times are marked provisional until the event is 12 hours old
+
+## Look of the Website
+
+- The look comes from the club jersey: white, with red cuffs. Colours are at the top of `static/css/styles.css`. Yellow is only for the leader, and red is mainly for "you" and for late results
+- Each stage has the scene of its Zwift world. To add a world, add `static/images/{name}.svg`, a `.world-{name}` rule in `styles.css` and a line in `SCENES` in `src/generator/render.py`. A world with no scene has a plain sky
+- White text goes over the sky. Keep it above `--horizon`, where the sky is dark enough
+- Put parts used on more than one page in `templates/_parts.html`
+- Headings and times use Saira, under the licence in `static/fonts/`. The file has only the characters we use, so other text must use the body font
+- Do not load anything from another site
 
 ## Website Password
 

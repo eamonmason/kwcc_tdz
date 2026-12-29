@@ -23,4 +23,4 @@ def test_demo_shows_a_new_result_each_time(tmp_path: Path, seed: int) -> None:
     assert [c.stage for c in state.changes] == [OPEN_STAGE]
     second = json.loads((tmp_path / "live.json").read_text())
     assert second["pages"]["index.html"] != first["pages"]["index.html"]
-    assert "MOCK DATA" in (tmp_path / "index.html").read_text()
+    assert "Made-up results" in (tmp_path / "index.html").read_text()
