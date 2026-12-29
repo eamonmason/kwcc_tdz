@@ -24,13 +24,13 @@ aws lambda invoke --function-name kwcc-tdz-data-fetcher-prod \
 cat /tmp/check.json
 ```
 
-The result must show `"signed_in": true` and more than 0 `events_with_results`. If not, save the login again. You are asked for the password:
+The result must show `"signed_in": true` and more than 0 `events_with_results`. ZwiftPower signs in through zwift.com, so use the email and password of a Zwift account. If the check fails, save the login again. You are asked for the password:
 
 ```bash
 uv run python scripts/aws_setup.py save-login --username YOUR_ZWIFT_EMAIL
 ```
 
-If the login cannot be read during the tour, the fetcher tries without it and raises the alarm.
+ZwiftPower shows no results without a login. If the sign-in fails during the tour, the alarm is raised and the last standings stay on the website.
 
 ## 3. Set up alerts
 

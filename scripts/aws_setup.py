@@ -133,10 +133,10 @@ def upload_event_ids(bucket: str, event_ids_file: Path) -> bool:
 
 
 def save_login(username: str, parameter: str = LOGIN_PARAMETER) -> bool:
-    """Ask for the ZwiftPower password, and save the login in Parameter Store."""
+    """Ask for the Zwift password, and save the login in Parameter Store."""
     # The password is typed in and sent with boto3, because an argument would be
     # kept in the shell history and shown in the process list
-    password = getpass.getpass(f"ZwiftPower password for {username}: ")
+    password = getpass.getpass(f"Zwift password for {username}: ")
     if not password:
         logger.error("Not saved, because no password was given")
         return False
@@ -241,9 +241,9 @@ def main() -> None:
 
     # save-login command
     login_parser = subparsers.add_parser(
-        "save-login", help="Save the ZwiftPower login (asks for the password)"
+        "save-login", help="Save the Zwift account login (asks for the password)"
     )
-    login_parser.add_argument("--username", required=True, help="ZwiftPower username")
+    login_parser.add_argument("--username", required=True, help="Zwift account email")
     login_parser.add_argument(
         "--parameter", default=LOGIN_PARAMETER, help="Parameter Store name"
     )

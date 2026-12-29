@@ -175,7 +175,7 @@ cdk deploy --all
 
 ### Save the ZwiftPower Login
 
-You are asked for the password. It is encrypted and there is no charge:
+ZwiftPower signs in through zwift.com, so use a Zwift account. You are asked for the password. It is encrypted and there is no charge:
 
 ```bash
 uv run python scripts/aws_setup.py save-login --username your@email.com
