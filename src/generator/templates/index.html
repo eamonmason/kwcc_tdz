@@ -4,24 +4,6 @@
 
 {% block extra_head %}
 <style>
-    .rider-avatar {
-        width: 32px;
-        height: 32px;
-        border-radius: 50%;
-        margin-right: 0.5rem;
-        vertical-align: middle;
-        border: 2px solid #ddd;
-    }
-
-    .rider-name-with-avatar {
-        display: flex;
-        align-items: center;
-    }
-
-    .rider-avatar.loading-error {
-        display: none;
-    }
-
     .position-change {
         font-size: 0.75em;
         margin-left: 0.3rem;
@@ -29,11 +11,11 @@
     }
 
     .position-up {
-        color: #28a745;
+        color: #1b7532;
     }
 
     .position-down {
-        color: #dc3545;
+        color: #b52533;
     }
 </style>
 {% endblock %}
@@ -68,13 +50,7 @@
                         {% endif %}
                     </td>
                     <td class="rider-name">
-                        <div class="rider-name-with-avatar">
-                            <img src="{{ url_prefix }}avatars/{{ standing.rider_id }}.jpg"
-                                 alt="{{ standing.rider_name }}"
-                                 class="rider-avatar"
-                                 onerror="this.classList.add('loading-error')">
-                            <span>{{ standing.rider_name }}{% if standing.guest %} (guest){% endif %}</span>
-                        </div>
+                        {{ standing.rider_name }}{% if standing.guest %} (guest){% endif %}
                     </td>
                     <td class="handicap">{{ standing.handicap_group }}</td>
                     <td class="time">{{ standing.total_time_display }}</td>
@@ -122,7 +98,7 @@
     {% elif is_provisional %}
     <div class="status-banner">
         <span class="status-icon">&#10003;</span>
-        Stage {{ current_stage }} Complete{% if next_stage %} - Stage {{ next_stage.number }} starts {{ next_stage.start_date }}{% endif %}
+        Stage {{ current_stage }} Complete{% if next_stage %} - Stage {{ next_stage.number }} starts {{ next_stage.start_date.strftime('%-d %B') }}{% endif %}
     </div>
     {% else %}
     <div class="status-banner final">
@@ -170,7 +146,7 @@
             {% elif stage.is_complete %}
             <span class="stage-status">COMPLETE</span>
             {% else %}
-            <span class="stage-status">{{ stage.start_date }}</span>
+            <span class="stage-status">Opens {{ stage.start_date.strftime('%-d %B') }}</span>
             {% endif %}
         </a>
         {% endfor %}

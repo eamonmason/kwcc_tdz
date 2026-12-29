@@ -9,6 +9,7 @@
     const pollMs = Number(document.body.dataset.pollSeconds) * 1000;
     const pageName = location.pathname.split('/').pop() || 'index.html';
     const status = document.getElementById('live-status');
+    const news = document.getElementById('live-news');
     let live = null;
 
     function pageVersion(page) {
@@ -52,6 +53,9 @@
         const when = today ? time : `${time} on ${day}`;
 
         status.classList.toggle('live', live.in_progress && !late);
+        if (late !== status.classList.contains('late')) {
+            news.textContent = late ? 'Results are late.' : 'Results are up to date.';
+        }
         status.classList.toggle('late', late);
         if (late) {
             status.textContent = `No answer from ZwiftPower since ${when}. New times may be missing.`;
@@ -75,10 +79,22 @@
         return texts;
     }
 
+    // Describes a link or control, to find the same one after an update
+    function describeControl(control) {
+        const what = control.getAttribute('href') || control.id || control.textContent.trim();
+        return [
+            control.closest('table, section')?.id,
+            control.closest('[data-rider-id]')?.dataset.riderId,
+            control.tagName,
+            what,
+        ].join('|');
+    }
+
     // Replace the results, and keep what the person had chosen
     function showNewPage(page) {
         const main = document.querySelector('main');
         const before = rowTexts(main);
+        const focused = main.contains(document.activeElement) && describeControl(document.activeElement);
         const choices = Array.from(main.querySelectorAll('select[id]'), s => [s.id, s.value]);
         const open = Array.from(main.querySelectorAll('details[open][id]'), d => d.id);
         const sorted = Array.from(main.querySelectorAll('table[id]'), table => {
@@ -112,6 +128,12 @@
             const key = `${row.closest('section').id} ${row.dataset.riderId}`;
             row.classList.toggle('just-changed', before.get(key) !== after.get(key));
         });
+        if (focused) {
+            Array.from(document.querySelectorAll('main :is(a, button, input, select, summary)'))
+                .find(control => describeControl(control) === focused)
+                ?.focus({preventScroll: true});
+        }
+        news.textContent = `Results updated at ${new Date().toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'})}.`;
     }
 
     async function check() {
@@ -131,9 +153,13 @@
         if (!response.ok) return;
         const page = new DOMParser().parseFromString(await response.text(), 'text/html');
         // A copy kept by the network can be older than live.json. If so, try later
-        if (page.querySelector('main') && pageVersion(page) !== pageVersion(document)) {
-            showNewPage(page);
+        if (!page.querySelector('main') || pageVersion(page) === pageVersion(document)) return;
+        if (page.body.dataset.design !== document.body.dataset.design) {
+            // The styles or scripts have changed too, so the whole page must be new
+            location.reload();
+            return;
         }
+        showNewPage(page);
     }
 
     async function checkAndShow() {

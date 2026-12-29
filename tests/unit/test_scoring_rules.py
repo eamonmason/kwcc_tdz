@@ -322,7 +322,7 @@ class TestGC:
 
     def test_a_guest_who_is_not_shown_does_not_bring_in_the_other_group(self) -> None:
         a = stages(s1a={"Ann": 3000}, s1b={"Ann": 1700})
-        guest = {"Gia": ("B4", "F", True)}
+        guest: Field = {"Gia": ("B4", "F", True)}
         b = {"1b": [result("Gia", "1b", 1900, field=guest)]}
         assert table(calculate_women_gc_standings(a, b, [])) == [("Ann", 1, 4700, 0)]
         both = calculate_women_gc_standings(a, b, [], include_guests=True)

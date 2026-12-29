@@ -2,13 +2,16 @@
 
 import json
 from datetime import timedelta
+from pathlib import Path
 
 import httpx
 import pytest
 from botocore.exceptions import ClientError
 from bs4 import BeautifulSoup, Tag
 
+from src.generator import WebsiteGenerator
 from src.json_types import JsonObject
+from src.lambda_handlers import processor
 from src.models.site_state import Change
 from src.persistence.locking import run_lock
 from src.processor.changes import describe_change, ordinal
@@ -193,6 +196,50 @@ class TestPagesUpdate:
             mark = page.find("meta", attrs={"name": "page-version"})
             assert isinstance(mark, Tag)
             assert mark["content"] == version
+
+    def test_pages_use_the_assets_of_their_own_design(
+        self, season: Season, tmp_path: Path
+    ) -> None:
+        season.run(2027, 1, 5, 20, 3)
+        page = BeautifulSoup(season.page("index.html"), "lxml")
+        links = [tag["href"] for tag in page.select('link[rel="stylesheet"]')]
+        links += [tag["src"] for tag in page.select("script[src]")]
+        assert len(links) == 2
+        for link in links:
+            stored = season.s3.head_object(Bucket=SITE, Key=str(link))
+            assert "immutable" in stored["CacheControl"]
+        assert page.body
+        design = WebsiteGenerator(tmp_path / "out").design
+        assert page.body["data-design"] == design
+        assert all(str(link).startswith(f"assets/{design}/") for link in links)
+
+    def test_design_version_changes_with_any_style_or_template(
+        self, tmp_path: Path
+    ) -> None:
+        static, templates = tmp_path / "static", tmp_path / "templates"
+        for folder in (static / "css", templates):
+            folder.mkdir(parents=True)
+        versions = set()
+        for path in (static / "css" / "a.css", templates / "a.html"):
+            for text in ("one", "two"):
+                path.write_text(text)
+                generator = WebsiteGenerator(tmp_path / "out", templates, static)
+                versions.add(generator.design)
+        assert len(versions) == 4
+
+    def test_assets_are_uploaded_first_and_live_json_last(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, season: Season
+    ) -> None:
+        for name in ("a.html", "assets/1/js/live.js", "live.json", "z.html"):
+            path = tmp_path / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(name)
+        keys: list[str] = []
+        monkeypatch.setattr(
+            season.s3, "put_object", lambda **put: keys.append(put["Key"])
+        )
+        processor.upload_directory_to_s3(str(tmp_path), SITE)
+        assert keys == ["assets/1/js/live.js", "a.html", "z.html", "live.json"]
 
     def test_only_changed_files_are_uploaded(self, season: Season) -> None:
         season.set_riders(riders(Ann="A3 F"))

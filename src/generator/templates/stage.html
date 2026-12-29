@@ -4,11 +4,18 @@
 
 {% block extra_head %}
 <style>
-    .sortable { cursor: pointer; user-select: none; }
+    .sortable button {
+        padding: 0;
+        border: 0;
+        background: none;
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+    }
     .sortable:hover { background-color: rgba(0,0,0,0.05); }
-    .sortable::after { content: ' ⇅'; opacity: 0.3; }
-    .sortable.asc::after { content: ' ↑'; opacity: 1; }
-    .sortable.desc::after { content: ' ↓'; opacity: 1; }
+    .sortable button::after { content: ' ⇅'; opacity: 0.3; }
+    .sortable.asc button::after { content: ' ↑'; opacity: 1; }
+    .sortable.desc button::after { content: ' ↓'; opacity: 1; }
     .penalty-indicator { color: #dc3545; font-weight: bold; }
     .penalty-row { background-color: rgba(220, 53, 69, 0.05); }
     .guest-indicator {
@@ -208,13 +215,13 @@
             <table class="results-table sortable-table" id="table-group-a">
                 <thead>
                     <tr>
-                        <th class="sortable" data-sort="position" data-type="number">Pos</th>
-                        <th class="sortable" data-sort="rider_name" data-type="string">Rider</th>
-                        <th class="sortable" data-sort="stage_time_seconds" data-type="number">Stage Time</th>
-                        <th class="sortable" data-sort="gap_to_leader" data-type="number">Gap</th>
-                        <th class="sortable" data-sort="handicap_group" data-type="string">Handicap</th>
-                        <th class="sortable" data-sort="raw_time_seconds" data-type="number">Raw Time</th>
-                        <th class="sortable" data-sort="penalty_seconds" data-type="number">Penalty</th>
+                        <th class="sortable" data-sort="position" data-type="number"><button type="button">Pos</button></th>
+                        <th class="sortable" data-sort="rider_name" data-type="string"><button type="button">Rider</button></th>
+                        <th class="sortable" data-sort="stage_time_seconds" data-type="number"><button type="button">Stage Time</button></th>
+                        <th class="sortable" data-sort="gap_to_leader" data-type="number"><button type="button">Gap</button></th>
+                        <th class="sortable" data-sort="handicap_group" data-type="string"><button type="button">Handicap</button></th>
+                        <th class="sortable" data-sort="raw_time_seconds" data-type="number"><button type="button">Raw Time</button></th>
+                        <th class="sortable" data-sort="penalty_seconds" data-type="number"><button type="button">Penalty</button></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -289,13 +296,13 @@
             <table class="results-table sortable-table" id="table-group-b">
                 <thead>
                     <tr>
-                        <th class="sortable" data-sort="position" data-type="number">Pos</th>
-                        <th class="sortable" data-sort="rider_name" data-type="string">Rider</th>
-                        <th class="sortable" data-sort="stage_time_seconds" data-type="number">Stage Time</th>
-                        <th class="sortable" data-sort="gap_to_leader" data-type="number">Gap</th>
-                        <th class="sortable" data-sort="handicap_group" data-type="string">Handicap</th>
-                        <th class="sortable" data-sort="raw_time_seconds" data-type="number">Raw Time</th>
-                        <th class="sortable" data-sort="penalty_seconds" data-type="number">Penalty</th>
+                        <th class="sortable" data-sort="position" data-type="number"><button type="button">Pos</button></th>
+                        <th class="sortable" data-sort="rider_name" data-type="string"><button type="button">Rider</button></th>
+                        <th class="sortable" data-sort="stage_time_seconds" data-type="number"><button type="button">Stage Time</button></th>
+                        <th class="sortable" data-sort="gap_to_leader" data-type="number"><button type="button">Gap</button></th>
+                        <th class="sortable" data-sort="handicap_group" data-type="string"><button type="button">Handicap</button></th>
+                        <th class="sortable" data-sort="raw_time_seconds" data-type="number"><button type="button">Raw Time</button></th>
+                        <th class="sortable" data-sort="penalty_seconds" data-type="number"><button type="button">Penalty</button></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -370,13 +377,13 @@
             <table class="results-table sortable-table" id="table-women" data-default-sort="position" data-default-order="asc">
                 <thead>
                     <tr>
-                        <th class="sortable" data-sort="position" data-type="number">Pos</th>
-                        <th class="sortable" data-sort="rider_name" data-type="string">Rider</th>
-                        <th class="sortable" data-sort="stage_time_seconds" data-type="number">Stage Time</th>
-                        <th class="sortable" data-sort="gap_to_leader" data-type="number">Gap</th>
-                        <th class="sortable" data-sort="handicap_group" data-type="string">Handicap</th>
-                        <th class="sortable" data-sort="raw_time_seconds" data-type="number">Raw Time</th>
-                        <th class="sortable" data-sort="penalty_seconds" data-type="number">Penalty</th>
+                        <th class="sortable" data-sort="position" data-type="number"><button type="button">Pos</button></th>
+                        <th class="sortable" data-sort="rider_name" data-type="string"><button type="button">Rider</button></th>
+                        <th class="sortable" data-sort="stage_time_seconds" data-type="number"><button type="button">Stage Time</button></th>
+                        <th class="sortable" data-sort="gap_to_leader" data-type="number"><button type="button">Gap</button></th>
+                        <th class="sortable" data-sort="handicap_group" data-type="string"><button type="button">Handicap</button></th>
+                        <th class="sortable" data-sort="raw_time_seconds" data-type="number"><button type="button">Raw Time</button></th>
+                        <th class="sortable" data-sort="penalty_seconds" data-type="number"><button type="button">Penalty</button></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -452,12 +459,12 @@
             <table class="results-table sortable-table" id="table-uncategorized">
                 <thead>
                     <tr>
-                        <th class="sortable" data-sort="position" data-type="number">Pos</th>
-                        <th class="sortable" data-sort="rider_name" data-type="string">Rider</th>
-                        <th class="sortable" data-sort="raw_time_seconds" data-type="number">Raw Time</th>
-                        <th class="sortable" data-sort="penalty_seconds" data-type="number">Penalty</th>
-                        <th class="sortable" data-sort="adjusted_time_seconds" data-type="number">Adjusted Time</th>
-                        <th class="sortable" data-sort="gap_to_leader" data-type="number">Gap</th>
+                        <th class="sortable" data-sort="position" data-type="number"><button type="button">Pos</button></th>
+                        <th class="sortable" data-sort="rider_name" data-type="string"><button type="button">Rider</button></th>
+                        <th class="sortable" data-sort="raw_time_seconds" data-type="number"><button type="button">Raw Time</button></th>
+                        <th class="sortable" data-sort="penalty_seconds" data-type="number"><button type="button">Penalty</button></th>
+                        <th class="sortable" data-sort="adjusted_time_seconds" data-type="number"><button type="button">Adjusted Time</button></th>
+                        <th class="sortable" data-sort="gap_to_leader" data-type="number"><button type="button">Gap</button></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -538,6 +545,11 @@ function sortTable(table, key, ascending) {
     headers.forEach(header => {
         header.classList.toggle('asc', header.dataset.sort === key && ascending);
         header.classList.toggle('desc', header.dataset.sort === key && !ascending);
+        if (header.dataset.sort === key) {
+            header.setAttribute('aria-sort', ascending ? 'ascending' : 'descending');
+        } else {
+            header.removeAttribute('aria-sort');
+        }
     });
     const value = row => isNumber ? parseFloat(row.dataset[key]) || 0 : row.dataset[key];
     const tbody = table.querySelector('tbody');

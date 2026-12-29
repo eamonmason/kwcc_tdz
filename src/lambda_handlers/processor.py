@@ -12,6 +12,7 @@ import boto3
 
 from src.config import get_tour_config
 from src.generator import WebsiteGenerator
+from src.generator.render import ASSETS_DIR
 from src.generator.site import LIVE_FILE, build_site
 from src.json_types import JsonObject
 from src.models import RiderRegistry, StageResult
@@ -42,6 +43,8 @@ CONTENT_TYPES = {
     ".jpg": "image/jpeg",
     ".svg": "image/svg+xml",
     ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
+    ".txt": "text/plain",
 }
 
 
@@ -210,10 +213,15 @@ def get_stored_tags(bucket: str) -> dict[str, str]:
     }
 
 
+def _is_asset(key: str) -> bool:
+    return key.startswith(f"{ASSETS_DIR}/")
+
+
 def upload_directory_to_s3(local_dir: str, bucket: str) -> int:
     """
     Upload the files in a directory that S3 does not already have.
 
+    Styles and scripts go first, so that they are there before a page uses them.
     live.json goes last, so that it never tells open pages about a new page before
     that page is there.
     """
@@ -222,20 +230,27 @@ def upload_directory_to_s3(local_dir: str, bucket: str) -> int:
     uploaded = 0
 
     files = [path for path in local_path.rglob("*") if path.is_file()]
-    for path in sorted(files, key=lambda path: (path.name == LIVE_FILE, path)):
-        key = str(path.relative_to(local_path))
+    keys = {path.relative_to(local_path).as_posix(): path for path in files}
+    for key, path in sorted(
+        keys.items(),
+        key=lambda item: (item[0] == LIVE_FILE, not _is_asset(item[0]), item[0]),
+    ):
         content = path.read_bytes()
         if stored.get(key) == md5_tag(content):
             continue
 
-        changes_often = path.suffix in (".html", ".json")
         s3_client.put_object(
             Bucket=bucket,
             Key=key,
             Body=content,
             ContentType=CONTENT_TYPES.get(path.suffix, "application/octet-stream"),
-            # Lets new results show within seconds with no invalidation
-            CacheControl=f"public, max-age={15 if changes_often else 60}",
+            # Pages: lets new results show within seconds with no invalidation.
+            # Assets: never change, as a new design has a new folder
+            CacheControl=(
+                "public, max-age=31536000, immutable"
+                if _is_asset(key)
+                else "public, max-age=15"
+            ),
         )
         uploaded += 1
         logger.debug(f"Uploaded: {key}")

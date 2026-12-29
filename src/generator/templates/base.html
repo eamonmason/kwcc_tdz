@@ -6,10 +6,10 @@
     <meta name="robots" content="noindex, nofollow">
     <meta name="page-version" content="{{ page_version }}">
     <title>{% block title %}KWCC {{ tour_name }}{% endblock %} (unofficial)</title>
-    <link rel="stylesheet" href="{{ url_prefix|default('') }}css/styles.css">
+    <link rel="stylesheet" href="{{ assets }}/css/styles.css">
     {% block extra_head %}{% endblock %}
 </head>
-<body data-root="{{ url_prefix|default('') }}" data-poll-seconds="{{ poll_seconds }}">
+<body data-root="{{ url_prefix|default('') }}" data-poll-seconds="{{ poll_seconds }}" data-design="{{ design }}">
     <header class="site-header">
         <div class="container">
             <h1 class="site-title">
@@ -50,7 +50,9 @@
     </div>
     {% endif %}
 
-    <p class="live-status" id="live-status" role="status"></p>
+    <p class="live-status" id="live-status"></p>
+    {# Read out by screen readers, so it changes only when there is news #}
+    <p class="visually-hidden" id="live-news" role="status"></p>
 
     <main class="main-content">
         <div class="container">
@@ -71,6 +73,6 @@
     </footer>
 
     {% block extra_scripts %}{% endblock %}
-    <script src="{{ url_prefix|default('') }}js/live.js"></script>
+    <script src="{{ assets }}/js/live.js"></script>
 </body>
 </html>

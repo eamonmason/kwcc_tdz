@@ -119,6 +119,7 @@ ignored after 15 minutes in case a run was cut off. Manual runs always go ahead.
 
 - `live.json` holds the time of the last check with no failure, and a version for each page. `static/js/live.js` reads it every 30 seconds and swaps the page's `<main>` if its version has changed
 - A page's version is made from its content. Do not put the current time in a page, or every open page will update on every run
+- Styles and scripts go in `assets/{version}/`, where the version is made from every template and static file. If it has changed, an open page reloads instead of swapping `<main>`. Old folders are left in the bucket, for pages that are still open
 - Page scripts go in `window.setUpPage`, which runs again after each update
 - `state/{tour_id}/site.json` holds what the website showed last time. "What's changed" comes from comparing it with now. If the file is missing, the next run lists no changes and starts again
 - "Find me" cards are in the home page for every rider, and hidden. The browser remembers the choice, so nothing is sent

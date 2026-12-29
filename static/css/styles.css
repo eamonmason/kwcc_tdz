@@ -7,15 +7,16 @@
 
 :root {
     --primary-color: #ff6b00;
+    --link-color: #b04a00;
     --secondary-color: #1a1a2e;
     --accent-color: #16213e;
     --success-color: #28a745;
     --warning-color: #ffc107;
-    --danger-color: #dc3545;
+    --danger-color: #b52533;
     --light-bg: #f8f9fa;
     --dark-bg: #1a1a2e;
     --text-color: #333;
-    --text-muted: #6c757d;
+    --text-muted: #5f676e;
     --border-color: #dee2e6;
     --gold: #ffd700;
     --silver: #c0c0c0;
@@ -209,7 +210,7 @@ body {
 .provisional-badge {
     display: inline-block;
     background-color: var(--warning-color);
-    color: #856404;
+    color: #4a3800;
     padding: 0.2rem 0.5rem;
     border-radius: 3px;
     font-size: 0.75rem;
@@ -260,7 +261,6 @@ body {
 
 .stage-card.upcoming {
     border-left-color: var(--text-muted);
-    opacity: 0.7;
 }
 
 .stage-number {
@@ -293,8 +293,8 @@ body {
     font-weight: 600;
 }
 
-.active .stage-status { color: var(--primary-color); }
-.complete .stage-status { color: var(--success-color); }
+.active .stage-status { color: var(--link-color); }
+.complete .stage-status { color: #1b7532; }
 
 /* GC summary */
 .gc-summary {
@@ -396,7 +396,7 @@ body {
 }
 
 .view-all a {
-    color: var(--primary-color);
+    color: var(--link-color);
     text-decoration: none;
     font-size: 0.9rem;
 }
@@ -421,7 +421,7 @@ body {
 }
 
 .stage-nav a {
-    color: var(--primary-color);
+    color: var(--link-color);
     text-decoration: none;
     font-size: 0.9rem;
 }
@@ -832,5 +832,33 @@ body {
     .results-table th,
     .results-table td {
         padding: 0.5rem 0.25rem;
+    }
+}
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+:focus-visible {
+    outline: 3px solid var(--link-color);
+    outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation: none !important;
+        transition: none !important;
+    }
+
+    .just-changed > td {
+        background-color: rgba(255, 193, 7, 0.25);
     }
 }

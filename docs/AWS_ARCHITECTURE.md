@@ -56,7 +56,7 @@ This document describes the AWS architecture for the KWCC Tour de Zwift results 
 │                              │ • index.html                               ││
 │                              │ • stage_X.html                             ││
 │                              │ • gc.html                                  ││
-│                              │ • css/styles.css                           ││
+│                              │ • assets/{version}/ (styles and scripts)   ││
 │                              └────────────────────────────┬───────────────┘│
 │                                                           │                 │
 │                                                           ▼                 │

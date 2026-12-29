@@ -37,6 +37,8 @@ RECENT_CHANGES = 6
 OLDER_CHANGES = 24
 # Stands for a page's version until the rest of the page has been written
 VERSION_MARK = "PAGE_VERSION"
+# Holds a folder of styles and scripts for each version of the design
+ASSETS_DIR = "assets"
 
 
 def create_jinja_env(template_dir: str | Path | None = None) -> Environment:
@@ -63,6 +65,17 @@ def create_jinja_env(template_dir: str | Path | None = None) -> Environment:
     env.filters["ordinal"] = ordinal
     env.filters["list_stages"] = list_stages
     return env
+
+
+def _get_design_version(*folders: Path) -> str:
+    """Get a version that changes when any template, style or script does."""
+    version = hashlib.sha256()
+    for folder in folders:
+        for path in sorted(folder.rglob("*")):
+            if path.is_file():
+                version.update(path.relative_to(folder).as_posix().encode())
+                version.update(path.read_bytes())
+    return version.hexdigest()[:12]
 
 
 def _format_tour_dates(tour_config: TourConfig) -> str:
@@ -123,13 +136,19 @@ class WebsiteGenerator:
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
-        self.env = create_jinja_env(template_dir)
+        templates = Path(template_dir or Path(__file__).parent / "templates")
+        self.env = create_jinja_env(templates)
 
         if static_dir is None:
             # Default to package static directory
             self.static_dir = Path(__file__).parent.parent.parent / "static"
         else:
             self.static_dir = Path(static_dir)
+
+        # Open pages reload if this changes. Styles and scripts are in a folder named
+        # after it, so that a page never gets an old copy from a cache
+        self.design = _get_design_version(templates, self.static_dir)
+        self.assets = f"{ASSETS_DIR}/{self.design}"
 
         # Tour information for templates
         self.tour_name = tour_name or TourConfig().name
@@ -149,6 +168,8 @@ class WebsiteGenerator:
             "is_mock_data": self.is_mock_data,
             "poll_seconds": self.poll_seconds,
             "page_version": VERSION_MARK,
+            "design": self.design,
+            "assets": f"{self.url_prefix}{self.assets}",
             "stage_order": STAGE_ORDER,
             "total_stages": TOTAL_STAGES,
         }
@@ -171,17 +192,11 @@ class WebsiteGenerator:
         return output_path
 
     def copy_static_assets(self) -> None:
-        """Copy static assets (CSS, JS, images) to output directory."""
-        if not self.static_dir.exists():
-            return
-
-        for item in ["css", "js", "images"]:
-            src_dir = self.static_dir / item
-            if src_dir.exists():
-                dst_dir = self.output_dir / item
-                if dst_dir.exists():
-                    shutil.rmtree(dst_dir)
-                shutil.copytree(src_dir, dst_dir)
+        """Copy the styles, scripts and other static files to the output directory."""
+        if self.static_dir.exists():
+            shutil.copytree(
+                self.static_dir, self.output_dir / self.assets, dirs_exist_ok=True
+            )
 
     def generate_index(
         self,
