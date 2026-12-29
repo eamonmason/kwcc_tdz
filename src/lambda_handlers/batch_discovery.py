@@ -14,8 +14,8 @@ from typing import Protocol
 
 from src.aws_clients import get_lambda_client as _get_lambda_client
 from src.aws_clients import get_s3_client as _get_s3_client
-from src.aws_clients import get_secretsmanager_client as _get_secretsmanager_client
 from src.config import get_tour_config
+from src.credentials import get_zwiftpower_credentials
 from src.discovery.batch_processor import BatchDiscoveryProcessor, build_stages_info
 from src.discovery.checkpoint import CheckpointManager, DiscoveryCheckpoint
 from src.discovery.results_fetcher import (
@@ -34,18 +34,6 @@ logger.setLevel(logging.INFO)
 
 # Minimum remaining time before stopping (1 minute buffer)
 MIN_REMAINING_TIME_MS = 60_000
-
-
-def get_zwiftpower_credentials() -> tuple[str, str]:
-    """Get ZwiftPower credentials from Secrets Manager."""
-    secret_arn = os.environ.get("ZWIFTPOWER_SECRET_ARN", "")
-    if not secret_arn:
-        raise ValueError("ZWIFTPOWER_SECRET_ARN not configured")
-
-    response = _get_secretsmanager_client().get_secret_value(SecretId=secret_arn)
-    secret = json.loads(response["SecretString"])
-
-    return str(secret.get("username", "")), str(secret.get("password", ""))
 
 
 def invoke_processor_lambda() -> None:

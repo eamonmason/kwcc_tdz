@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 import boto3
 
 from src.config import get_tour_config
+from src.credentials import get_zwiftpower_credentials
 from src.fetcher import ZwiftPowerClient, fetch_stage_results
 from src.fetcher.events import (
     find_tdz_race_events_with_timestamps,
@@ -34,20 +35,7 @@ logger.setLevel(logging.INFO)
 
 # AWS clients
 s3_client = boto3.client("s3")
-secretsmanager_client = boto3.client("secretsmanager")
 lambda_client = boto3.client("lambda")
-
-
-def get_zwiftpower_credentials() -> tuple[str, str]:
-    """Get ZwiftPower credentials from Secrets Manager."""
-    secret_arn = os.environ.get("ZWIFTPOWER_SECRET_ARN", "")
-    if not secret_arn:
-        raise ValueError("ZWIFTPOWER_SECRET_ARN not configured")
-
-    response = secretsmanager_client.get_secret_value(SecretId=secret_arn)
-    secret = json.loads(response["SecretString"])
-
-    return str(secret.get("username", "")), str(secret.get("password", ""))
 
 
 def load_event_ids_from_s3(bucket: str, key: str) -> dict[str, list[str | int]]:
@@ -303,7 +291,16 @@ def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
             invoke_processor_lambda()
             return {"statusCode": 200, "body": "No active stages"}
 
-        username, password = get_zwiftpower_credentials()
+        username = password = None
+        login_error = None
+        try:
+            username, password = get_zwiftpower_credentials()
+        except Exception as e:
+            if check_only:
+                raise
+            # Try without signing in, then report the failure
+            logger.error(f"Could not read the ZwiftPower login: {e}")
+            login_error = e
         cache = EventResultsCache(data_bucket, tour_id)
 
         with ZwiftPowerClient(username, password, results_cache=cache) as client:
@@ -385,6 +382,8 @@ def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
         # are right even before the first results
         invoke_processor_lambda()
 
+        if login_error:
+            raise RuntimeError("Could not read the ZwiftPower login") from login_error
         if discovery_error:
             raise RuntimeError("Event discovery failed") from discovery_error
         if stage_errors:

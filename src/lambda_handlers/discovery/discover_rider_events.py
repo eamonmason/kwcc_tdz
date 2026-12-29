@@ -7,7 +7,7 @@ import time
 from datetime import UTC, datetime
 
 from src.aws_clients import get_dynamodb_resource as _get_dynamodb_resource
-from src.aws_clients import get_secretsmanager_client as _get_secretsmanager_client
+from src.credentials import get_zwiftpower_credentials
 from src.fetcher.client import ZwiftPowerClient
 from src.json_types import JsonObject
 
@@ -17,18 +17,6 @@ logger.setLevel(logging.INFO)
 
 # TTL for staging table entries (7 days in seconds)
 STAGING_TTL_SECONDS = 7 * 24 * 60 * 60
-
-
-def get_zwiftpower_credentials() -> tuple[str, str]:
-    """Get ZwiftPower credentials from Secrets Manager."""
-    secret_arn = os.environ.get("ZWIFTPOWER_SECRET_ARN", "")
-    if not secret_arn:
-        raise ValueError("ZWIFTPOWER_SECRET_ARN not configured")
-
-    response = _get_secretsmanager_client().get_secret_value(SecretId=secret_arn)
-    secret = json.loads(response["SecretString"])
-
-    return str(secret.get("username", "")), str(secret.get("password", ""))
 
 
 def get_rider_race_history(

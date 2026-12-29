@@ -71,7 +71,7 @@ kwcc_tdz/
 - **S3 Buckets**: `kwcc-tdz-2026-data-prod` (data), `kwcc-tdz-2026-website-prod` (static site)
 - **Lambda Functions**: `kwcc-tdz-data-fetcher-prod`, `kwcc-tdz-results-processor-prod`
 - **CloudFront**: Distribution `E2M7BDO7EQ2UY6` with custom domain `tdz.kingstonwheelers.cc`
-- **Secrets Manager**: ZwiftPower credentials
+- **Parameter Store**: ZwiftPower login, encrypted, in `/kwcc-tdz/zwiftpower-login-prod`. Save it with `scripts/aws_setup.py save-login --username <EMAIL>`, which asks for the password. This is a Zwift account, because ZwiftPower signs in through zwift.com. ZwiftPower shows nothing without a login
 
 ### us-east-1 (Certificate Region)
 
@@ -294,9 +294,9 @@ Data is cached in `data/cache/` directory. Use `--force` to refresh cached data.
 
 The project supports multiple environments via CDK context:
 
-| Environment | Branch | Domain | Schedule | Secrets |
+| Environment | Branch | Domain | Schedule | ZwiftPower login |
 |-------------|--------|--------|----------|---------|
-| `prod` | `main` | `tdz.kingstonwheelers.cc` | Every 15 minutes | Own secret |
+| `prod` | `main` | `tdz.kingstonwheelers.cc` | Every 15 minutes | Own parameter |
 | `ci` | `develop` | `ci-tdz.kingstonwheelers.cc` | Manual only | Shares prod |
 
 ### CDK Commands for Different Environments

@@ -33,10 +33,10 @@ from aws_cdk import (
     aws_s3 as s3,
 )
 from aws_cdk import (
-    aws_secretsmanager as secretsmanager,
+    aws_sns as sns,
 )
 from aws_cdk import (
-    aws_sns as sns,
+    aws_ssm as ssm,
 )
 from constructs import Construct
 
@@ -51,7 +51,7 @@ class ComputeStack(Stack):
         environment: str,
         data_bucket: s3.IBucket,
         website_bucket: s3.IBucket,
-        zwiftpower_secret: secretsmanager.ISecret | secretsmanager.Secret,
+        zwiftpower_login_parameter: str,
         cloudfront_distribution_id: str = "",
         enable_schedule: bool = True,
         env: Environment | None = None,
@@ -62,6 +62,13 @@ class ComputeStack(Stack):
             construct_id,
             env=env,
             cross_region_references=cross_region_references,
+        )
+
+        # The ZwiftPower login. CloudFormation cannot create encrypted parameters,
+        # so it is created by scripts/aws_setup.py. It uses the AWS managed key,
+        # which needs no permission of its own
+        zwiftpower_login = ssm.StringParameter.from_secure_string_parameter_attributes(
+            self, "ZwiftPowerLogin", parameter_name=zwiftpower_login_parameter
         )
 
         # Lambda layer for dependencies only (not src code)
@@ -174,7 +181,7 @@ class ComputeStack(Stack):
             environment={
                 "DATA_BUCKET": data_bucket.bucket_name,
                 "WEBSITE_BUCKET": website_bucket.bucket_name,
-                "ZWIFTPOWER_SECRET_ARN": zwiftpower_secret.secret_arn,
+                "ZWIFTPOWER_LOGIN_PARAMETER": zwiftpower_login_parameter,
                 "PROCESSOR_LAMBDA_ARN": self.results_processor.function_arn,
                 "ENVIRONMENT": environment,
             },
@@ -184,7 +191,7 @@ class ComputeStack(Stack):
         # Grant permissions
         data_bucket.grant_read_write(self.data_fetcher)
         website_bucket.grant_read_write(self.data_fetcher)
-        zwiftpower_secret.grant_read(self.data_fetcher)
+        zwiftpower_login.grant_read(self.data_fetcher)
 
         # Grant data fetcher permission to invoke processor Lambda
         self.results_processor.grant_invoke(self.data_fetcher)

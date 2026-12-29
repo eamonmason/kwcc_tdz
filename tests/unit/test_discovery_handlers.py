@@ -25,18 +25,18 @@ def _only_riders(riders: JsonObject) -> Callable[..., JsonObject]:
 class TestLoadConfigHandler:
     """Tests for load_config Lambda handler."""
 
-    @patch("src.lambda_handlers.discovery.load_config._get_secretsmanager_client")
+    @patch("src.credentials.get_ssm_client")
     @patch("src.lambda_handlers.discovery.load_config._get_s3_client")
     @patch("src.lambda_handlers.discovery.load_config.get_tour_config")
     @patch.dict(
         "os.environ",
         {
             "DATA_BUCKET": "test-bucket",
-            "ZWIFTPOWER_SECRET_ARN": "arn:aws:secretsmanager:test",
+            "ZWIFTPOWER_LOGIN_PARAMETER": "/test/login",
         },
     )
     def test_load_config_returns_riders_and_stages(
-        self, mock_get_tour_config: Mock, mock_get_s3: Mock, mock_get_secrets: Mock
+        self, mock_get_tour_config: Mock, mock_get_s3: Mock, mock_get_ssm: Mock
     ) -> None:
         """Test that load_config returns riders and stages."""
         from src.lambda_handlers.discovery.load_config import handler
@@ -55,11 +55,11 @@ class TestLoadConfigHandler:
         }
         mock_s3.get_object.side_effect = _only_riders(riders_data)
 
-        # Mock secrets client
-        mock_secrets = MagicMock()
-        mock_get_secrets.return_value = mock_secrets
-        mock_secrets.get_secret_value.return_value = {
-            "SecretString": json.dumps({"username": "test", "password": "pass"})
+        # Mock the Parameter Store client
+        mock_ssm = MagicMock()
+        mock_get_ssm.return_value = mock_ssm
+        mock_ssm.get_parameter.return_value = {
+            "Parameter": {"Value": json.dumps({"username": "test", "password": "pass"})}
         }
 
         # Mock tour config with active stages
@@ -211,28 +211,26 @@ class TestDiscoverRiderEventsHandler:
     """Tests for discover_rider_events Lambda handler."""
 
     @patch("src.lambda_handlers.discovery.discover_rider_events._get_dynamodb_resource")
-    @patch(
-        "src.lambda_handlers.discovery.discover_rider_events._get_secretsmanager_client"
-    )
+    @patch("src.credentials.get_ssm_client")
     @patch("src.lambda_handlers.discovery.discover_rider_events.ZwiftPowerClient")
     @patch.dict(
         "os.environ",
         {
             "STAGING_TABLE": "test-staging-table",
-            "ZWIFTPOWER_SECRET_ARN": "arn:aws:secretsmanager:test",
+            "ZWIFTPOWER_LOGIN_PARAMETER": "/test/login",
         },
     )
     def test_discover_rider_events_filters_tdz_events(
-        self, mock_client_class: Mock, mock_get_secrets: Mock, mock_get_dynamodb: Mock
+        self, mock_client_class: Mock, mock_get_ssm: Mock, mock_get_dynamodb: Mock
     ) -> None:
         """Test that discover_rider_events filters for TDZ events."""
         from src.lambda_handlers.discovery.discover_rider_events import handler
 
-        # Mock secrets client
-        mock_secrets = MagicMock()
-        mock_get_secrets.return_value = mock_secrets
-        mock_secrets.get_secret_value.return_value = {
-            "SecretString": json.dumps({"username": "test", "password": "pass"})
+        # Mock the Parameter Store client
+        mock_ssm = MagicMock()
+        mock_get_ssm.return_value = mock_ssm
+        mock_ssm.get_parameter.return_value = {
+            "Parameter": {"Value": json.dumps({"username": "test", "password": "pass"})}
         }
 
         # Mock ZwiftPower client
@@ -298,7 +296,7 @@ class TestDiscoverRiderEventsHandler:
         "os.environ",
         {
             "STAGING_TABLE": "test-staging-table",
-            "ZWIFTPOWER_SECRET_ARN": "arn:aws:secretsmanager:test",
+            "ZWIFTPOWER_LOGIN_PARAMETER": "/test/login",
         },
     )
     def test_discover_rider_events_handles_missing_rider_id(self) -> None:
@@ -317,28 +315,26 @@ class TestFetchEventResultsHandler:
     """Tests for fetch_event_results Lambda handler."""
 
     @patch("src.lambda_handlers.discovery.fetch_event_results._get_s3_client")
-    @patch(
-        "src.lambda_handlers.discovery.fetch_event_results._get_secretsmanager_client"
-    )
+    @patch("src.credentials.get_ssm_client")
     @patch("src.lambda_handlers.discovery.fetch_event_results.ZwiftPowerClient")
     @patch.dict(
         "os.environ",
         {
             "DATA_BUCKET": "test-bucket",
-            "ZWIFTPOWER_SECRET_ARN": "arn:aws:secretsmanager:test",
+            "ZWIFTPOWER_LOGIN_PARAMETER": "/test/login",
         },
     )
     def test_fetch_event_results_stores_in_s3(
-        self, mock_client_class: Mock, mock_get_secrets: Mock, mock_get_s3: Mock
+        self, mock_client_class: Mock, mock_get_ssm: Mock, mock_get_s3: Mock
     ) -> None:
         """Test that fetch_event_results stores results in S3."""
         from src.lambda_handlers.discovery.fetch_event_results import handler
 
-        # Mock secrets client
-        mock_secrets = MagicMock()
-        mock_get_secrets.return_value = mock_secrets
-        mock_secrets.get_secret_value.return_value = {
-            "SecretString": json.dumps({"username": "test", "password": "pass"})
+        # Mock the Parameter Store client
+        mock_ssm = MagicMock()
+        mock_get_ssm.return_value = mock_ssm
+        mock_ssm.get_parameter.return_value = {
+            "Parameter": {"Value": json.dumps({"username": "test", "password": "pass"})}
         }
 
         # Mock S3 client
@@ -381,7 +377,7 @@ class TestFetchEventResultsHandler:
         "os.environ",
         {
             "DATA_BUCKET": "test-bucket",
-            "ZWIFTPOWER_SECRET_ARN": "arn:aws:secretsmanager:test",
+            "ZWIFTPOWER_LOGIN_PARAMETER": "/test/login",
         },
     )
     def test_fetch_event_results_handles_missing_event_id(self) -> None:
@@ -401,7 +397,7 @@ class TestMergeAndProcessHandler:
 
     @patch("src.lambda_handlers.discovery.merge_and_process._get_lambda_client")
     @patch("src.lambda_handlers.discovery.merge_and_process._get_s3_client")
-    @patch("src.lambda_handlers.discovery.merge_and_process._get_secretsmanager_client")
+    @patch("src.credentials.get_ssm_client")
     @patch("src.lambda_handlers.discovery.merge_and_process.RawEventStore")
     @patch("src.lambda_handlers.discovery.merge_and_process.get_tour_config")
     @patch("src.lambda_handlers.discovery.merge_and_process.load_rider_registry")
@@ -409,7 +405,7 @@ class TestMergeAndProcessHandler:
         "os.environ",
         {
             "DATA_BUCKET": "test-bucket",
-            "ZWIFTPOWER_SECRET_ARN": "arn:aws:secretsmanager:test",
+            "ZWIFTPOWER_LOGIN_PARAMETER": "/test/login",
             "PROCESSOR_LAMBDA_ARN": "arn:aws:lambda:test:processor",
         },
     )
@@ -418,18 +414,18 @@ class TestMergeAndProcessHandler:
         mock_load_riders: Mock,
         mock_get_tour_config: Mock,
         mock_raw_store_class: Mock,
-        mock_get_secrets: Mock,
+        mock_get_ssm: Mock,
         _mock_get_s3: Mock,
         _mock_get_lambda: Mock,
     ) -> None:
         """Test that merge_and_process merges events to persistent store."""
         from src.lambda_handlers.discovery.merge_and_process import handler
 
-        # Mock secrets client
-        mock_secrets = MagicMock()
-        mock_get_secrets.return_value = mock_secrets
-        mock_secrets.get_secret_value.return_value = {
-            "SecretString": json.dumps({"username": "test", "password": "pass"})
+        # Mock the Parameter Store client
+        mock_ssm = MagicMock()
+        mock_get_ssm.return_value = mock_ssm
+        mock_ssm.get_parameter.return_value = {
+            "Parameter": {"Value": json.dumps({"username": "test", "password": "pass"})}
         }
 
         # Mock RawEventStore

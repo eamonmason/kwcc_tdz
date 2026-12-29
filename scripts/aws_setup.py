@@ -2,6 +2,7 @@
 """Script to set up AWS resources with initial configuration."""
 
 import argparse
+import getpass
 import json
 import logging
 import subprocess
@@ -15,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 # Default values
 DATA_BUCKET = "kwcc-tdz-2026-data-prod"
-SECRET_NAME = "kwcc-tdz/zwiftpower-credentials-prod"
+LOGIN_PARAMETER = "/kwcc-tdz/zwiftpower-login-prod"
 REGION = "eu-west-1"
 
 # Where the rider list can be. The first is the one in the launch checklist
@@ -131,20 +132,37 @@ def upload_event_ids(bucket: str, event_ids_file: Path) -> bool:
         return False
 
 
-def configure_secret(secret_name: str, username: str, password: str) -> bool:
-    """Configure ZwiftPower credentials in Secrets Manager."""
-    # Uses boto3 directly rather than shelling out to the aws CLI: passing the
-    # credentials as a subprocess argv would put them in cleartext in the
-    # process list (ps/proc) as well as risk a debug log ever printing argv.
-    secret_value = json.dumps({"username": username, "password": password})
+def save_login(username: str, parameter: str = LOGIN_PARAMETER) -> bool:
+    """Ask for the Zwift password, and save the login in Parameter Store."""
+    # Check the AWS sign-in first, while there is no password to keep out of errors
     try:
-        client = boto3.client("secretsmanager", region_name=REGION)
-        client.put_secret_value(SecretId=secret_name, SecretString=secret_value)
+        boto3.client("sts", region_name=REGION).get_caller_identity()
     except Exception as e:
-        logger.error(f"Failed to configure credentials: {type(e).__name__}")
+        logger.error(f"Not saved, because the AWS sign-in failed: {e}")
         return False
 
-    logger.info("Configured ZwiftPower credentials in Secrets Manager")
+    # The password is typed in and sent with boto3, because an argument would be
+    # kept in the shell history and shown in the process list
+    password = getpass.getpass(f"Zwift password for {username}: ")
+    if not password:
+        logger.error("Not saved, because no password was given")
+        return False
+    try:
+        client = boto3.client("ssm", region_name=REGION)
+        client.put_parameter(
+            Name=parameter,
+            Description="ZwiftPower login for the KWCC TdZ results fetcher",
+            Value=json.dumps({"username": username, "password": password}),
+            Type="SecureString",
+            Tier="Standard",  # No charge
+            Overwrite=True,
+        )
+    except Exception as e:
+        # The message could contain the password
+        logger.error(f"Failed to save the login: {type(e).__name__}")
+        return False
+
+    logger.info(f"Saved the ZwiftPower login in {parameter}")
     return True
 
 
@@ -228,13 +246,14 @@ def main() -> None:
         help="Event IDs file",
     )
 
-    # configure-secret command
-    secret_parser = subparsers.add_parser(
-        "configure-secret", help="Configure ZwiftPower credentials"
+    # save-login command
+    login_parser = subparsers.add_parser(
+        "save-login", help="Save the Zwift account login (asks for the password)"
     )
-    secret_parser.add_argument("--secret-name", default=SECRET_NAME, help="Secret name")
-    secret_parser.add_argument("--username", required=True, help="ZwiftPower username")
-    secret_parser.add_argument("--password", required=True, help="ZwiftPower password")
+    login_parser.add_argument("--username", required=True, help="Zwift account email")
+    login_parser.add_argument(
+        "--parameter", default=LOGIN_PARAMETER, help="Parameter Store name"
+    )
 
     # trigger command
     trigger_parser = subparsers.add_parser(
@@ -253,7 +272,6 @@ def main() -> None:
     full_parser = subparsers.add_parser("full-setup", help="Run full initial setup")
     full_parser.add_argument("--bucket", default=DATA_BUCKET, help="S3 bucket")
     full_parser.add_argument("--username", help="ZwiftPower username")
-    full_parser.add_argument("--password", help="ZwiftPower password")
 
     args = parser.parse_args()
 
@@ -269,8 +287,8 @@ def main() -> None:
         success = upload_event_ids(args.bucket, Path(args.file))
         sys.exit(0 if success else 1)
 
-    elif args.command == "configure-secret":
-        success = configure_secret(args.secret_name, args.username, args.password)
+    elif args.command == "save-login":
+        success = save_login(args.username, args.parameter)
         sys.exit(0 if success else 1)
 
     elif args.command == "trigger":
@@ -309,14 +327,13 @@ def main() -> None:
             logger.info("No event IDs file found, skipping")
 
         # Step 3: Configure credentials if provided
-        if args.username and args.password:
+        if args.username:
             logger.info("\n[3/3] Configuring ZwiftPower credentials...")
-            configure_secret(SECRET_NAME, args.username, args.password)
+            if not save_login(args.username):
+                sys.exit(1)
         else:
             logger.info("\n[3/3] Skipping credential configuration (not provided)")
-            logger.info(
-                "Run: scripts/aws_setup.py configure-secret --username ... --password ..."
-            )
+            logger.info("Run: scripts/aws_setup.py save-login --username ...")
 
         logger.info("\n" + "=" * 50)
         logger.info("Setup complete!")

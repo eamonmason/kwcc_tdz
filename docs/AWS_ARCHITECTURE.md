@@ -42,7 +42,7 @@ This document describes the AWS architecture for the KWCC Tour de Zwift results 
 │               │                   │                   │                    │
 │               ▼                   ▼                   ▼                    │
 │  ┌────────────────┐  ┌────────────────┐  ┌─────────────────────────────┐  │
-│  │ Secrets Manager│  │ S3: Data       │  │ Lambda: Processor           │  │
+│  │ Parameter Store│  │ S3: Data       │  │ Lambda: Processor           │  │
 │  │                │  │                │  │                             │  │
 │  │ ZwiftPower     │  │ • riders.json  │  │ • Generates HTML pages      │  │
 │  │ credentials    │  │ • event_ids    │  │ • Uploads to website bucket │  │
@@ -85,7 +85,7 @@ This document describes the AWS architecture for the KWCC Tour de Zwift results 
 |----------|------|---------|
 | S3 Bucket | `kwcc-tdz-2026-data-prod` | Stores configuration and processed results |
 | S3 Bucket | `kwcc-tdz-2026-website-prod` | Hosts static website files |
-| Secrets Manager | `kwcc-tdz/zwiftpower-credentials-prod` | ZwiftPower authentication |
+| Secrets Manager | `kwcc-tdz/zwiftpower-credentials-prod` | Not used. To be removed after the move to Parameter Store |
 
 ### ComputeStack
 
@@ -173,14 +173,12 @@ cdk bootstrap aws://ACCOUNT_ID/eu-west-1
 cdk deploy --all
 ```
 
-### Configure Secrets
+### Save the ZwiftPower Login
 
-After deployment, update the ZwiftPower credentials:
+ZwiftPower signs in through zwift.com, so use a Zwift account. You are asked for the password. It is encrypted and there is no charge:
 
 ```bash
-aws secretsmanager put-secret-value \
-  --secret-id kwcc-tdz/zwiftpower-credentials-prod \
-  --secret-string '{"username":"your@email.com","password":"your-password"}'
+uv run python scripts/aws_setup.py save-login --username your@email.com
 ```
 
 ### Upload Configuration
@@ -231,7 +229,7 @@ aws lambda invoke \
 | Data Storage | `data/` directory | S3 buckets |
 | Configuration | `data/riders.json` | S3 `config/riders.json` |
 | Event IDs | `data/event_ids.json` | S3 `config/{tour_id}/event_ids.json` |
-| Credentials | Environment variables | Secrets Manager |
+| Credentials | Environment variables | Parameter Store |
 | Website Output | `output/` directory | S3 website bucket |
 | Scheduling | Manual | EventBridge, every 15 minutes |
 | CDN | Python HTTP server | CloudFront |
@@ -245,9 +243,7 @@ aws lambda invoke \
 
 2. **Configure Credentials**
    ```bash
-   aws secretsmanager put-secret-value \
-     --secret-id kwcc-tdz/zwiftpower-credentials-prod \
-     --secret-string '{"username":"...","password":"..."}'
+   uv run python scripts/aws_setup.py save-login --username your@email.com
    ```
 
 3. **Upload Rider Registry**
@@ -275,7 +271,7 @@ aws lambda invoke \
 
 - All S3 buckets are private (no public access)
 - CloudFront uses Origin Access Identity (OAI)
-- Secrets stored in AWS Secrets Manager
+- ZwiftPower login encrypted in AWS Systems Manager Parameter Store
 - IAM roles follow least privilege principle
 - HTTPS enforced via CloudFront
 
@@ -286,5 +282,5 @@ aws lambda invoke \
 | Lambda | ~$0.50 (invocations every 15 minutes) |
 | S3 | ~$0.10 (minimal storage) |
 | CloudFront | ~$1.00 (low traffic) |
-| Secrets Manager | ~$0.40 (1 secret) |
-| **Total** | **~$2/month** |
+| Parameter Store | No charge (1 standard parameter) |
+| **Total** | **~$1.60/month** |

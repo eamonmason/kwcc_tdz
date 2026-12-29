@@ -35,7 +35,6 @@ class DataStack(Stack):
         environment: str = "prod",
         domain_name: str | None = None,
         certificate_arn: str | None = None,
-        existing_secret_arn: str | None = None,
         env: Environment | None = None,
         cross_region_references: bool | None = None,
     ) -> None:
@@ -75,18 +74,11 @@ class DataStack(Stack):
             auto_delete_objects=True,
         )
 
-        # Secrets Manager for ZwiftPower credentials
-        # Either reference an existing secret (for CI sharing prod credentials)
-        # or create a new one
-        if existing_secret_arn:
-            # Use partial ARN (without random suffix) to reference existing secret
-            self.zwiftpower_secret = secretsmanager.Secret.from_secret_partial_arn(
-                self,
-                "ZwiftPowerSecret",
-                secret_partial_arn=existing_secret_arn,
-            )
-        else:
-            self.zwiftpower_secret = secretsmanager.Secret(
+        # Not used any more: the login is in Parameter Store. The deployed Compute
+        # stack still imports this secret until its next deployment, so removing
+        # both at once would fail. Remove it after that deployment
+        if environment == "prod":
+            old_secret = secretsmanager.Secret(
                 self,
                 "ZwiftPowerSecret",
                 secret_name=f"kwcc-tdz/zwiftpower-credentials-{environment}",
@@ -96,6 +88,13 @@ class DataStack(Stack):
                     generate_string_key="password",
                     exclude_punctuation=True,
                 ),
+            )
+            self.export_value(old_secret.secret_arn)
+            CfnOutput(
+                self,
+                "ZwiftPowerSecretArn",
+                value=old_secret.secret_arn,
+                description="ARN of ZwiftPower credentials secret",
             )
 
         # CloudFront distribution for website
@@ -157,13 +156,6 @@ class DataStack(Stack):
             "WebsiteBucketName",
             value=self.website_bucket.bucket_name,
             description="S3 bucket for static website",
-        )
-
-        CfnOutput(
-            self,
-            "ZwiftPowerSecretArn",
-            value=self.zwiftpower_secret.secret_arn,
-            description="ARN of ZwiftPower credentials secret",
         )
 
         CfnOutput(
