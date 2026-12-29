@@ -15,6 +15,23 @@
 </div>
 {% endmacro %}
 
+{# The letter to pick in Zwift, which sets the route in a group ride #}
+{% macro category(letter) %}
+<p class="category">Choose category <b>{{ letter }}</b></p>
+{% endmacro %}
+
+{# A ride to come. It opens in the Zwift app on a phone, or on zwift.com #}
+{% macro ride(ride, penalty_events, show_day=False) %}
+{% set penalty = ride.starts_at|start_penalty(penalty_events) %}
+<li><a class="ride" href="{{ ride.url }}">
+    <time datetime="{{ ride.starts_at.isoformat() }}">{{ ride.starts_at|clock }}</time>
+    <span class="{{ 'sub' if show_day else 'visually-hidden' }}">{{ ride.starts_at.strftime("%a %-d %b") }}</span>
+    {% if penalty %}
+    <span class="sub penalty">+{{ penalty|in_words }}</span>
+    {% endif %}
+</a></li>
+{% endmacro %}
+
 {% macro place(position) %}
 <span class="place"><b>{{ position }}</b></span>
 {% endmacro %}

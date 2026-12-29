@@ -57,12 +57,50 @@
 </section>
 {% endmacro %}
 
+{% macro ride_day(day, rides) %}
+<h3>{{ day.strftime("%A %-d %B") }}</h3>
+<ul class="rides">
+    {% for ride in rides %}
+    {{ parts.ride(ride, courses[0].penalty_events) }}
+    {% endfor %}
+</ul>
+{% endmacro %}
+
+{% macro held_table(title, rides) %}
+<table class="held">
+    <caption>{{ title }}</caption>
+    <thead>
+        <tr>
+            <th scope="col">Started (GMT)</th>
+            <th scope="col" class="figure">Finishes</th>
+            <th scope="col" class="figure">Ours</th>
+            <th scope="col" class="figure">Fastest</th>
+            <th scope="col" class="figure">Typical</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for ride in rides %}
+        <tr>
+            <th scope="row">
+                <a href="https://zwiftpower.com/events.php?zid={{ ride.event_id }}">{% if ride.started_at %}{{ ride.started_at.strftime("%a %-d %b") }}, {{ ride.started_at|clock }}{% else %}Not known{% endif %}</a>
+            </th>
+            <td class="figure">{{ "{:,}".format(ride.finishes) }}</td>
+            <td class="figure">{{ ride.our_finishes or "-" }}</td>
+            <td class="figure">{{ ride.fastest_display }}</td>
+            <td class="figure">{{ ride.typical_display }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endmacro %}
+
 {% block content %}
 {% call parts.scene(stage_name, "stage-hero") %}
     <h2>Stage {{ stage_number }}: {{ stage_name }}</h2>
     {% for course in courses %}
     <p class="route">{{ course.route }}</p>
     <p>{{ course.distance_km }} km with {{ course.elevation_m }} m of climbing</p>
+    {{ parts.category(course.option_letter) }}
     {% else %}
     <p class="route">{{ route }}</p>
     <p>{{ distance_km }} km with {{ elevation_m }} m of climbing</p>
@@ -82,6 +120,26 @@
 {% endcall %}
 
 <div class="container">
+    {% if next_rides %}
+    <section class="block" id="rides">
+        <h2>Rides to join</h2>
+        <p class="note">Times are GMT. Choose a time to open the ride in Zwift, then sign up in category {{ courses[0].option_letter }}. “Ride Together” events are not listed, because they do not count.</p>
+        <ul class="rides">
+            {% for ride in next_rides %}
+            {{ parts.ride(ride, courses[0].penalty_events, show_day=True) }}
+            {% endfor %}
+        </ul>
+        {% if all_rides|count > next_rides|count %}
+        <details id="all-rides">
+            <summary>Show all {{ all_rides|count }} rides by day</summary>
+            {% for day, rides in ride_days %}
+            {{ ride_day(day, rides) }}
+            {% endfor %}
+        </details>
+        {% endif %}
+    </section>
+    {% endif %}
+
     {% if riders or not (stage and stage.is_upcoming) %}
     <section class="block">
         <h2>Results</h2>
@@ -103,11 +161,32 @@
     </section>
     {% endif %}
 
+    {% if held_rides %}
+    <section class="block" id="held-rides">
+        <h2>Rides so far</h2>
+        <p class="note">Everyone on Zwift who finished {{ route }} in a group ride that counts, not only our riders. The typical time is the middle one.</p>
+        <dl class="totals">
+            <div><dt>Rides</dt><dd>{{ held_rides.rides|count }}</dd></div>
+            <div><dt>Finishes</dt><dd>{{ "{:,}".format(held_rides.total.finishes) }}</dd></div>
+            <div><dt>By our riders</dt><dd>{{ held_rides.total.our_finishes }}</dd></div>
+            <div><dt>Fastest</dt><dd>{{ held_rides.total.fastest_display }}</dd></div>
+            <div><dt>Typical</dt><dd>{{ held_rides.total.typical_display }}</dd></div>
+        </dl>
+        {{ held_table("Latest rides", held_rides.rides[:recent_rides]) }}
+        {% if held_rides.rides|count > recent_rides %}
+        <details id="earlier-rides">
+            <summary>Show earlier rides</summary>
+            {{ held_table("Earlier rides", held_rides.rides[recent_rides:]) }}
+        </details>
+        {% endif %}
+    </section>
+    {% endif %}
+
     <section class="block">
         <h2>How this stage is scored</h2>
         <ul class="facts">
             {% for course in courses %}
-            <li>Only category {{ course.option_letter }} group rides count, because they are on this route. Races do not count.</li>
+            <li>Choose category {{ course.option_letter }} when you join a group ride. The other categories are on other routes, so they do not count. Races and “Ride Together” events do not count.</li>
             {% if course.penalty_events %}
             <li>{{ course.penalty_events|penalty_rule }}</li>
             {% endif %}

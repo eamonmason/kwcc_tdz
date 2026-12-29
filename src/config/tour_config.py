@@ -61,19 +61,7 @@ def get_tour_config(event_ids_path: str | Path | None = None) -> TourConfig:
 
     for base_stage in TOUR_STAGES:
         stage_event_ids = event_ids.get(base_stage.number, [])
-        stage = Stage(
-            number=base_stage.number,
-            name=base_stage.name,
-            courses=base_stage.courses,
-            start_datetime=base_stage.start_datetime,
-            end_datetime=base_stage.end_datetime,
-            event_search_patterns=base_stage.event_search_patterns,
-            # Legacy fields for backwards compatibility
-            route=base_stage.route,
-            distance_km=base_stage.distance_km,
-            elevation_m=base_stage.elevation_m,
-            event_ids=stage_event_ids,
-        )
+        stage = base_stage.model_copy(update={"event_ids": stage_event_ids})
         stages.append(stage)
 
     return TourConfig(stages=stages)

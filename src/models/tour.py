@@ -24,6 +24,10 @@ class Course(BaseModel):
         pattern="^[A-E]$",
         description="Event option letter (A, B, C, D, or E)",
     )
+    zwift_route_id: int | None = Field(
+        default=None,
+        description="Zwift's number for the route, to check that the letter is right",
+    )
     zwiftinsider_url: str | None = Field(
         default=None, description="Link to Zwiftinsider route description"
     )
@@ -88,13 +92,26 @@ class Course(BaseModel):
         # \b = word boundary, re.IGNORECASE = case insensitive
         return bool(re.search(r"\brac(e|es|ing)\b", name, re.IGNORECASE))
 
+    def is_ride_together(self, event_id: str, event_name: str | None = None) -> bool:
+        """
+        Check whether an event is a "Ride Together".
+
+        Zwift keeps everyone in one bunch in these, whatever pace they ride, so
+        the times say nothing about the rider.
+        """
+        name = event_name or self.event_names.get(event_id, "")
+        return bool(re.search(r"\bride\s+together\b", name, re.IGNORECASE))
+
     def accepts_event(self, event_id: str, event_name: str | None = None) -> bool:
         """
         Check whether results from an event can count for this course.
 
-        Group rides always can. Races use category letters for ability, not
-        route, so a race counts only if its name shows it is on this course.
+        Group rides can, but not a "Ride Together". Races use category letters for
+        ability, not route, so a race counts only if its name shows it is on this
+        course.
         """
+        if self.is_ride_together(event_id, event_name):
+            return False
         if not self.is_race_event(event_id, event_name):
             return True
         if not self.allow_race_events:
@@ -135,6 +152,8 @@ class Course(BaseModel):
         Returns:
             True if result should be excluded
         """
+        if self.is_ride_together(event_id, event_name):
+            return True
         # Exclude race events when they're not allowed
         return self.is_race_event(event_id, event_name) and not self.allow_race_events
 
@@ -160,6 +179,9 @@ class Stage(BaseModel):
     event_search_patterns: list[str] = Field(
         default_factory=list,
         description="Patterns to match in event names for discovery",
+    )
+    zwift_event_tag: str | None = Field(
+        default=None, description="Zwift's tag for the group rides of this stage"
     )
 
     # Legacy fields for backwards compatibility (single-course stages)
@@ -358,6 +380,7 @@ def _stage_2027(
     distance_km: float,
     elevation_m: int,
     option_letter: str,
+    zwift_route_id: int,
     opens: date,
 ) -> Stage:
     """Build a 2027 stage, open from 16:00 UTC on a Monday for one week."""
@@ -372,6 +395,7 @@ def _stage_2027(
                 distance_km=distance_km,
                 elevation_m=elevation_m,
                 option_letter=option_letter,
+                zwift_route_id=zwift_route_id,
                 zwiftinsider_url=f"https://zwiftinsider.com/route/{zwiftinsider_slug}/",
                 zwiftpower_search_url=(
                     "https://zwiftpower.com/events.php"
@@ -383,16 +407,25 @@ def _stage_2027(
         start_datetime=start,
         end_datetime=start + timedelta(days=7),
         event_search_patterns=[f"stage {zwift_stage}"],
+        zwift_event_tag=f"tourdezwift2027ridestage{zwift_stage}",
     )
 
 
 # Tour de Zwift 2027 stage configuration
 # In group rides the category letter is the route: A long, B standard, C short.
 # Stages 1a and 1b are different routes in the same Zwift stage.
-# Races do not count for any stage.
+# Races and Ride Together events do not count for any stage.
 TOUR_STAGES: list[Stage] = [
     _stage_2027(
-        "1a", "Watopia", "Figure 8", "figure-8", 30.2, 254, "B", date(2027, 1, 4)
+        "1a",
+        "Watopia",
+        "Figure 8",
+        "figure-8",
+        30.2,
+        254,
+        "B",
+        3382019812,
+        date(2027, 1, 4),
     ),
     _stage_2027(
         "1b",
@@ -402,6 +435,7 @@ TOUR_STAGES: list[Stage] = [
         19.7,
         34,
         "C",
+        2128890027,
         date(2027, 1, 4),
     ),
     _stage_2027(
@@ -412,6 +446,7 @@ TOUR_STAGES: list[Stage] = [
         33.1,
         161,
         "B",
+        54700404,
         date(2027, 1, 11),
     ),
     _stage_2027(
@@ -422,6 +457,7 @@ TOUR_STAGES: list[Stage] = [
         24.7,
         196,
         "C",
+        4258943387,
         date(2027, 1, 18),
     ),
     _stage_2027(
@@ -432,9 +468,12 @@ TOUR_STAGES: list[Stage] = [
         27.8,
         670,
         "B",
+        3023359358,
         date(2027, 1, 25),
     ),
-    _stage_2027("5", "France", "R.G.V.", "rgv", 24.9, 133, "C", date(2027, 2, 1)),
+    _stage_2027(
+        "5", "France", "R.G.V.", "rgv", 24.9, 133, "C", 1776635757, date(2027, 2, 1)
+    ),
     _stage_2027(
         "6",
         "Watopia",
@@ -443,6 +482,7 @@ TOUR_STAGES: list[Stage] = [
         38.4,
         437,
         "A",
+        2627606248,
         date(2027, 2, 8),
     ),
 ]

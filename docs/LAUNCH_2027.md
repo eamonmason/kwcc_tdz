@@ -56,6 +56,7 @@ Confirmed by the club's 2027 announcement or by the site owner:
 
 - rides starting at 17:00 or 18:00 UTC on a Monday get a 1 minute penalty, on every stage
 - races do not count for any stage, only group rides
+- "Ride Together" events do not count, because Zwift keeps everyone in one bunch
 - a rider who misses a stage takes the slowest time in their group and stays in the general classification
 - the handicap is added once to the overall total, not for each stage
 - make-up week rides do not count

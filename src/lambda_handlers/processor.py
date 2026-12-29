@@ -18,7 +18,13 @@ from src.json_types import JsonObject
 from src.models import RiderRegistry, StageResult
 from src.models.site_state import SiteState
 from src.models.tour import STAGE_ORDER
-from src.persistence import load_rider_registry, md5_tag, put_if_changed
+from src.persistence import (
+    load_ride_schedule,
+    load_rider_registry,
+    load_stage_rides,
+    md5_tag,
+    put_if_changed,
+)
 from src.processor.regroup import (
     GroupedResults,
     apply_registry,
@@ -345,6 +351,12 @@ def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
             if group_a or group_b or uncat:
                 stage_results[stage] = (group_a, group_b, uncat)
 
+        held_rides = {
+            stage: rides
+            for stage in STAGE_ORDER
+            if (rides := load_stage_rides(s3_client, data_bucket, tour_id, stage))
+        }
+
         state_key = f"state/{tour_id}/site.json"
         checked_at = (event or {}).get("checked_at")
 
@@ -362,6 +374,8 @@ def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
                 load_site_state(data_bucket, state_key),
                 now=datetime.now(UTC),
                 checked_at=datetime.fromisoformat(checked_at) if checked_at else None,
+                schedule=load_ride_schedule(s3_client, data_bucket, tour_id),
+                held_rides=held_rides,
             )
             logger.info(f"Generated {len(generated_files)} files")
 

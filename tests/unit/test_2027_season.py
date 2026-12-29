@@ -198,7 +198,10 @@ def test_website_before_the_tour_starts(season: Season) -> None:
     index = season.page("index.html")
     text = " ".join(BeautifulSoup(index, "lxml").get_text(" ").split())
     assert "First stop: Watopia" in text
-    assert "Tempus Fugit 19.7 km with 34 m of climbing Opens at 4pm" in text
+    assert (
+        "Tempus Fugit 19.7 km with 34 m of climbing Choose category C Opens at 4pm"
+        in text
+    )
     assert "4pm on Monday 4 January" in text
     rule = "Rides that start at about 5pm or 6pm GMT on a Monday have 1 minute added."
     assert rule in text

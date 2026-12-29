@@ -85,7 +85,7 @@ kwcc_tdz/
 3. Lambda fetches results from ZwiftPower API for all discovered events
 4. Results processed:
    - Select best result per rider (fastest raw time)
-   - Exclude races (all stages)
+   - Exclude races and Ride Together events (all stages)
    - Apply time penalties (based on event start time)
    - Apply handicap adjustments
 5. Stored as JSON in S3 (`results/tdz-2027/stage_X_group_Y.json`)
@@ -114,6 +114,16 @@ ignored after 15 minutes in case a run was cut off. Manual runs always go ahead.
 - `{"stage_override": "2"}`: process one stage
 - `{"stage_override": "all"}`: process every stage that has started. Use after changing riders or rules
 - `{"check_only": true}`: test the ZwiftPower sign-in without changing results
+
+## Rides
+
+- "Rides to join" comes from Zwift's public events feed (`src/fetcher/schedule.py`), which needs no login. Scheduled runs read it once an hour, and manual runs read it every time. It is kept in `schedule/{tour_id}/rides.json`
+- `Stage.zwift_event_tag` finds a stage's group rides. The make-up week uses the same tags, so rides outside the stage's dates are left out
+- `Course.zwift_route_id` checks that the category letter is still on our route. If it is not, those rides are left out and the fetcher fails, because the results would be wrong too
+- If the feed fails, results are still updated and the last list is kept. The fetcher fails, which raises the alarm, once the list is a day old
+- Link to `zwift.com/events/view/{id}`, with no country. Phones open that in the Zwift Companion app. Signing up from our site would need riders' Zwift passwords, so do not add it
+- The feed always gives 0 for how many have signed up, so do not show it
+- "Rides so far" counts everyone on Zwift who finished on the route, from the event results we already fetch. It is kept in `results/{tour_id}/stage_X_rides.json`, and holds no names
 
 ## Live Pages
 
@@ -205,6 +215,7 @@ Example: Raw 45:10 (+1 min penalty = 46:10) beats raw 45:30 (no penalty = 45:30)
 - **Group rides**: the category letter is the route (2027: A long, B standard, C short), so only the stage's `option_letter` counts
 - **Races**: the category letter is the rider's ability, so it says nothing about the route
 - **2027**: Races are excluded from every stage (only group rides count)
+- **Ride Together**: events with "Ride Together" in the name never count, because Zwift keeps everyone in one bunch. They are left out of "Rides to join" and "Rides so far" too
 - If races are allowed for a stage, one counts only if its name contains `Course.race_name_filter`
 - Configured per stage in `src/models/tour.py` via `Course.allow_race_events`, `Course.race_event_penalty_seconds` and `Course.race_name_filter`
 

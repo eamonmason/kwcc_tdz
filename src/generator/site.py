@@ -6,6 +6,7 @@ from pathlib import Path
 
 from src.generator.render import WebsiteGenerator
 from src.models.rider import RiderRegistry
+from src.models.rides import RideSchedule, StageRides
 from src.models.site_state import SiteState
 from src.models.tour import STAGE_ORDER, TourConfig
 from src.processor.changes import get_places_since, update_state
@@ -28,6 +29,8 @@ def build_site(
     previous: SiteState | None,
     now: datetime,
     checked_at: datetime | None = None,
+    schedule: RideSchedule | None = None,
+    held_rides: dict[str, StageRides] | None = None,
 ) -> tuple[SiteState, list[Path]]:
     """
     Build every page, and the file that tells open pages to update.
@@ -40,6 +43,8 @@ def build_site(
         previous: What the website showed last time, or None if not known
         now: Current time
         checked_at: When ZwiftPower was checked with no failure, if it was this time
+        schedule: Rides to come, if known
+        held_rides: Stage number -> numbers for the rides held so far
 
     Returns:
         What the website shows now, and the files written
@@ -92,7 +97,15 @@ def build_site(
     state.checked_at = checked_at or state.checked_at
 
     files = generator.generate_all(
-        stage_results, tour_standings, tour_config, registry, state, now, since
+        stage_results,
+        tour_standings,
+        tour_config,
+        registry,
+        state,
+        now,
+        since,
+        schedule,
+        held_rides,
     )
     live = {
         "checked_at": state.checked_at.isoformat() if state.checked_at else None,

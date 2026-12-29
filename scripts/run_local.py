@@ -102,6 +102,8 @@ def generate_demo(
             previous,
             now,
             checked_at=now,
+            schedule=season.schedule(),
+            held_rides=season.held_rides(),
         )
         # Copy live.json last, as the real website does
         shutil.copytree(

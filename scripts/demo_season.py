@@ -6,6 +6,13 @@ from datetime import UTC, datetime, timedelta
 from src.config import get_tour_config
 from src.models import DEFAULT_PENALTY_CONFIG, RaceResult, Rider, RiderRegistry
 from src.models.handicaps import Handicaps
+from src.models.rides import (
+    RideSchedule,
+    RideTimes,
+    StageRides,
+    UpcomingRide,
+    summarise_rides,
+)
 from src.models.tour import TourConfig
 from src.processor import process_stage_results
 from src.processor.regroup import GroupedResults
@@ -130,6 +137,51 @@ class DemoSeason:
         waiting = [r for r in self.registry.riders if r.zwiftpower_id not in ridden]
         rider = self.random.choice(waiting or self.registry.riders)
         self._ride(rider, OPEN_STAGE, 999)
+
+    def schedule(self) -> RideSchedule:
+        """Make up a ride every hour for each stage that is not over."""
+        return RideSchedule(
+            fetched_at=self.now,
+            rides={
+                stage.number: [
+                    UpcomingRide(
+                        event_id=f"demo-{stage.number}-{hour}",
+                        starts_at=stage.start_datetime + timedelta(hours=hour),
+                    )
+                    for hour in range(168)
+                ]
+                for stage in self.tour.stages
+                if not stage.is_complete
+            },
+        )
+
+    def held_rides(self) -> dict[str, StageRides]:
+        """Make up the other riders in each event that ours rode in."""
+        found = {}
+        for stage in self.tour.stages:
+            events: dict[str, list[RaceResult]] = {}
+            for ride in self.rides:
+                if ride.stage_number == stage.number:
+                    events.setdefault(ride.event_id, []).append(ride)
+            others = random.Random(stage.number)
+            rides = summarise_rides(
+                [
+                    RideTimes(
+                        event_id=event_id,
+                        started_at=ours[0].timestamp,
+                        our_riders=len(ours),
+                        times=[r.raw_time_seconds for r in ours]
+                        + [
+                            round(ours[0].raw_time_seconds * others.uniform(0.75, 1.5))
+                            for _ in range(others.randint(80, 600))
+                        ],
+                    )
+                    for event_id, ours in events.items()
+                ]
+            )
+            if rides:
+                found[stage.number] = rides
+        return found
 
     def results(self) -> dict[str, GroupedResults]:
         """Score the rides in the same way as real ones."""

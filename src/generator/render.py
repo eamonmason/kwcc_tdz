@@ -4,16 +4,18 @@ import hashlib
 import shutil
 from calendar import day_name
 from collections.abc import Sequence
-from datetime import UTC, datetime, time
+from datetime import UTC, date, datetime, time
+from itertools import groupby
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from src.generator.my_rider import RiderCard, build_rider_cards
 from src.json_types import JsonObject
-from src.models.penalty import PenaltyEvent, as_utc
+from src.models.penalty import PenaltyEvent, as_utc, calculate_penalty_from_events
 from src.models.result import StageResult, format_time
 from src.models.rider import RiderRegistry
+from src.models.rides import RideSchedule, StageRides, UpcomingRide
 from src.models.site_state import SiteState
 from src.models.standings import GCStandings, TourStandings
 from src.models.tour import STAGE_ORDER, TOTAL_STAGES, TourConfig
@@ -36,6 +38,9 @@ from src.processor.regroup import GroupedResults, results_for_gc
 # How many changes the home page shows, and how many more on request
 RECENT_CHANGES = 6
 OLDER_CHANGES = 24
+# How many rides to come, and rides held, a page shows before "Show all"
+NEXT_RIDES = 8
+RECENT_RIDES = 8
 # Stands for a page's version until the rest of the page has been written
 VERSION_MARK = "PAGE_VERSION"
 # Holds a folder of styles and scripts for each version of the design
@@ -77,6 +82,9 @@ def create_jinja_env(template_dir: str | Path | None = None) -> Environment:
     env.filters["scene"] = SCENES.get
     env.filters["clock_day"] = _format_clock_day
     env.filters["penalty_rule"] = _describe_penalties
+    env.filters["clock"] = _format_clock
+    env.filters["in_words"] = _describe_length
+    env.filters["start_penalty"] = calculate_penalty_from_events
     return env
 
 
@@ -108,6 +116,14 @@ def _describe_penalties(events: Sequence[PenaltyEvent]) -> str:
         f"have {_describe_length(seconds)} added."
         for (day, seconds), starts in clocks.items()
     )
+
+
+def _group_by_day(rides: list[UpcomingRide]) -> list[tuple[date, list[UpcomingRide]]]:
+    """Put rides, soonest first, under the day that each one starts."""
+    return [
+        (day, list(found))
+        for day, found in groupby(rides, lambda r: r.starts_at.date())
+    ]
 
 
 def _get_design_version(*folders: Path) -> str:
@@ -244,6 +260,7 @@ class WebsiteGenerator:
         stage_results: dict[str, GroupedResults] | None = None,
         state: SiteState | None = None,
         since: PlacesSince | None = None,
+        to_come: dict[str, list[UpcomingRide]] | None = None,
     ) -> Path:
         """
         Generate index.html (homepage).
@@ -256,6 +273,7 @@ class WebsiteGenerator:
             stage_results: Stage results for position change calculation (optional)
             state: What has changed recently (optional)
             since: Places after the last closed stage, to compare with (optional)
+            to_come: Stage number -> rides to come, soonest first (optional)
 
         Returns:
             Path to generated file
@@ -264,6 +282,20 @@ class WebsiteGenerator:
         upcoming = tour_config.upcoming_stages
         next_stages = [
             s for s in upcoming if s.start_datetime == upcoming[0].start_datetime
+        ]
+
+        # An open stage with no rides left gives way to the next one. 1a and 1b
+        # are in the same rides
+        to_come = to_come or {}
+        rides_stage = next(
+            (s for s in tour_config.stages if to_come.get(s.number)), None
+        )
+        rides_stages = [
+            s
+            for s in tour_config.stages
+            if rides_stage
+            and s.start_datetime == rides_stage.start_datetime
+            and s.primary_course
         ]
 
         # Calculate position changes from previous stage
@@ -341,6 +373,10 @@ class WebsiteGenerator:
             "open_stages": open_stages,
             "is_provisional": tour_standings.is_provisional,
             "next_stages": next_stages,
+            "next_rides": to_come[rides_stage.number][:NEXT_RIDES]
+            if rides_stage
+            else [],
+            "rides_stages": rides_stages,
             "rider_cards": cards,
             "recent_changes": changes[:RECENT_CHANGES],
             "older_changes": changes[RECENT_CHANGES:][:OLDER_CHANGES],
@@ -460,12 +496,16 @@ class WebsiteGenerator:
     def generate_stats_page(
         self,
         stage_results: dict[str, GroupedResults],
+        tour_config: TourConfig | None = None,
+        held_rides: dict[str, StageRides] | None = None,
     ) -> Path:
         """
         Generate stats.html (participation statistics page).
 
         Args:
             stage_results: Dict mapping stage number to (group_a, group_b, uncategorized) results
+            tour_config: Tour configuration, for the name of each route
+            held_rides: Stage number -> numbers for the rides held so far
 
         Returns:
             Path to generated file
@@ -507,6 +547,8 @@ class WebsiteGenerator:
             "unique_riders": unique_riders,
             "total_events": total_events,
             "stages_with_data": stages_with_data,
+            "stages": tour_config.stages if tour_config else [],
+            "held_rides": held_rides or {},
         }
 
         content = self._render_template("stats.html", context)
@@ -520,6 +562,8 @@ class WebsiteGenerator:
         tour_config: TourConfig,
         uncategorized_results: list[StageResult] | None = None,
         now: datetime | None = None,
+        upcoming_rides: list[UpcomingRide] | None = None,
+        held_rides: StageRides | None = None,
     ) -> Path:
         """
         Generate stage results page.
@@ -531,6 +575,8 @@ class WebsiteGenerator:
             tour_config: Tour configuration
             uncategorized_results: Uncategorized rider results (not in GC)
             now: Current time, to mark times that ZwiftPower may still correct
+            upcoming_rides: Rides to come, soonest first
+            held_rides: Numbers for the rides held so far
 
         Returns:
             Path to generated file
@@ -575,6 +621,11 @@ class WebsiteGenerator:
             "uncategorized_results": uncategorized_results or [],
             "is_provisional": is_provisional,
             "unsettled": unsettled,
+            "next_rides": (upcoming_rides or [])[:NEXT_RIDES],
+            "all_rides": upcoming_rides or [],
+            "ride_days": _group_by_day(upcoming_rides or []),
+            "held_rides": held_rides,
+            "recent_rides": RECENT_RIDES,
         }
 
         content = self._render_template("stage.html", context)
@@ -589,6 +640,8 @@ class WebsiteGenerator:
         state: SiteState | None = None,
         now: datetime | None = None,
         since: PlacesSince | None = None,
+        schedule: RideSchedule | None = None,
+        held_rides: dict[str, StageRides] | None = None,
     ) -> list[Path]:
         """
         Generate all website pages.
@@ -601,11 +654,19 @@ class WebsiteGenerator:
             state: What has changed recently (optional)
             now: Current time (optional)
             since: Places after the last closed stage, to compare with (optional)
+            schedule: Rides to come (optional)
+            held_rides: Stage number -> numbers for the rides held (optional)
 
         Returns:
             List of generated file paths
         """
         generated_files: list[Path] = []
+        now = now or datetime.now(UTC)
+        held_rides = held_rides or {}
+        to_come = {
+            stage.number: schedule.get_upcoming(stage.number, now) if schedule else []
+            for stage in tour_config.stages
+        }
 
         self.stages_link = tour_standings.current_stage
 
@@ -631,6 +692,7 @@ class WebsiteGenerator:
                 stage_results,
                 state,
                 since,
+                to_come,
             )
         )
 
@@ -640,7 +702,9 @@ class WebsiteGenerator:
         )
 
         # Generate stats page
-        generated_files.append(self.generate_stats_page(stage_results))
+        generated_files.append(
+            self.generate_stats_page(stage_results, tour_config, held_rides)
+        )
 
         # Generate stage pages
         for stage_num, (group_a, group_b, uncategorized) in stage_results.items():
@@ -652,6 +716,8 @@ class WebsiteGenerator:
                     tour_config,
                     uncategorized,
                     now,
+                    to_come.get(stage_num),
+                    held_rides.get(stage_num),
                 )
             )
 
@@ -659,7 +725,15 @@ class WebsiteGenerator:
         for stage in tour_config.stages:
             if stage.number not in stage_results:
                 generated_files.append(
-                    self.generate_stage_page(stage.number, [], [], tour_config)
+                    self.generate_stage_page(
+                        stage.number,
+                        [],
+                        [],
+                        tour_config,
+                        now=now,
+                        upcoming_rides=to_come[stage.number],
+                        held_rides=held_rides.get(stage.number),
+                    )
                 )
 
         return generated_files
