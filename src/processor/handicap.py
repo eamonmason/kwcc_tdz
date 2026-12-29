@@ -9,6 +9,7 @@ from src.models.penalty import (
 from src.models.result import RaceResult, StageResult
 from src.models.rider import Rider, RiderRegistry
 from src.models.tour import Stage
+from src.processor.ranking import rank_by_time
 
 
 def apply_handicap_and_penalty(
@@ -104,8 +105,7 @@ def process_stage_results(
     Process race results into stage results with handicaps and penalties.
 
     For riders with multiple results (e.g., from different events during the week),
-    keeps only their best result based on adjusted time (raw + handicap + penalty).
-    This ensures penalties are considered when determining a rider's fastest race.
+    keeps only their fastest raw time. Any penalty on that ride is then added.
 
     Args:
         race_results: Raw race results from ZwiftPower (may include multiple per rider)
@@ -116,7 +116,8 @@ def process_stage_results(
         stage: Optional Stage object for per-course penalty lookup (preferred)
 
     Returns:
-        Tuple of (group_a_results, group_b_results, uncategorized_results), sorted by adjusted time
+        Tuple of (group_a_results, group_b_results, uncategorized_results), sorted by
+        stage time (raw + penalty)
     """
     # Use default penalty config as fallback if not provided
     if penalty_config is None:
@@ -200,26 +201,9 @@ def _calculate_positions_and_gaps(
     Returns:
         Sorted list with positions and gaps calculated
     """
-    if not results:
-        return results
-
-    # Sort by adjusted time (includes raw time + handicap + penalty) or stage time (raw + penalty)
     if use_stage_time:
-        sorted_results = sorted(results, key=lambda r: r.stage_time_seconds)
-        leader_time = sorted_results[0].stage_time_seconds
-
-        for i, result in enumerate(sorted_results):
-            result.position = i + 1
-            result.gap_to_leader = result.stage_time_seconds - leader_time
-    else:
-        sorted_results = sorted(results, key=lambda r: r.adjusted_time_seconds)
-        leader_time = sorted_results[0].adjusted_time_seconds
-
-        for i, result in enumerate(sorted_results):
-            result.position = i + 1
-            result.gap_to_leader = result.adjusted_time_seconds - leader_time
-
-    return sorted_results
+        return rank_by_time(results, lambda r: r.stage_time_seconds)
+    return rank_by_time(results, lambda r: r.adjusted_time_seconds)
 
 
 def get_best_result_per_rider(
@@ -251,48 +235,12 @@ def get_best_result_per_rider(
 
     for result in results:
         rider_id = result.rider_id
-        if (
-            rider_id not in best_results
-            or result.raw_time_seconds < best_results[rider_id].raw_time_seconds
+        best = best_results.get(rider_id)
+        # If raw times are equal, the smaller penalty counts
+        if best is None or (result.raw_time_seconds, result.penalty_seconds) < (
+            best.raw_time_seconds,
+            best.penalty_seconds,
         ):
             best_results[rider_id] = result
 
     return list(best_results.values())
-
-
-def filter_results_by_gender(
-    results: list[StageResult], gender: str | None
-) -> list[StageResult]:
-    """
-    Filter results by gender.
-
-    Args:
-        results: Stage results to filter
-        gender: Gender to filter by ("M", "F", or None for unspecified)
-
-    Returns:
-        Filtered list of results
-    """
-    return [r for r in results if r.gender == gender]
-
-
-def split_results_by_gender(
-    results: list[StageResult],
-) -> tuple[list[StageResult], list[StageResult]]:
-    """
-    Split results into women's and men's results.
-
-    Args:
-        results: Stage results to split
-
-    Returns:
-        Tuple of (women_results, men_results)
-    """
-    women_results = filter_results_by_gender(results, "F")
-    men_results = filter_results_by_gender(results, "M")
-
-    # Recalculate positions and gaps within each gender group
-    women_results = _calculate_positions_and_gaps(women_results, use_stage_time=True)
-    men_results = _calculate_positions_and_gaps(men_results, use_stage_time=True)
-
-    return women_results, men_results

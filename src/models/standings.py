@@ -29,9 +29,14 @@ class GCStanding(BaseModel):
         default=False,
         description="Guest rider (non-club member)",
     )
-    is_dns: bool = Field(
+    gender: str | None = Field(default=None, description="M, F or not specified")
+    missed_stages: list[str] = Field(
+        default_factory=list,
+        description="Closed stages not ridden, which take the group's slowest time",
+    )
+    is_pending: bool = Field(
         default=False,
-        description="DNS for current stage (completed all prior stages)",
+        description="Not ranked: has yet to ride a stage that is still open",
     )
 
     @computed_field
@@ -58,7 +63,7 @@ class GCStanding(BaseModel):
         """Get formatted time for a specific stage."""
         if stage in self.stage_times:
             return format_time(self.stage_times[stage])
-        return "DNS"
+        return "-"
 
 
 class GCStandings(BaseModel):
@@ -96,6 +101,12 @@ class TourStandings(BaseModel):
     active_stages: list[str] = Field(
         default_factory=list,
         description="All currently active stage numbers (for concurrent stages)",
+    )
+    closed_stages: list[str] = Field(
+        default_factory=list, description="Stage numbers that have closed"
+    )
+    latest_stage: str | None = Field(
+        default=None, description="Last stage that has closed or has any results"
     )
     is_stage_in_progress: bool = Field(
         default=False,

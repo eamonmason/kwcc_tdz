@@ -8,14 +8,13 @@ from src.processor.gc_standings import (
     calculate_gc_standings,
 )
 
+STAGES = ["1", "2", "3.1", "3.2", "4", "5", "6"]
+
 
 @pytest.fixture(autouse=True)
 def fixed_stage_order(monkeypatch):
     """Use one stage order here, whatever this year's tour looks like."""
-    monkeypatch.setattr(
-        "src.processor.gc_standings.STAGE_ORDER",
-        ["1", "2", "3.1", "3.2", "4", "5", "6"],
-    )
+    monkeypatch.setattr("src.processor.gc_standings.STAGE_ORDER", STAGES)
 
 
 def create_stage_result(
@@ -54,7 +53,9 @@ class TestCalculateGCStandings:
             ]
         }
 
-        gc = calculate_gc_standings(stage_results, race_group="A", completed_stages=1)
+        gc = calculate_gc_standings(
+            stage_results, race_group="A", closed_stages=STAGES[:1]
+        )
 
         assert len(gc.standings) == 1
         assert gc.standings[0].rider_name == "Tom Kennett"
@@ -71,7 +72,9 @@ class TestCalculateGCStandings:
             ]
         }
 
-        gc = calculate_gc_standings(stage_results, race_group="A", completed_stages=1)
+        gc = calculate_gc_standings(
+            stage_results, race_group="A", closed_stages=STAGES[:1]
+        )
 
         assert len(gc.standings) == 3
         assert gc.standings[0].rider_name == "Fast Rider"
@@ -90,7 +93,9 @@ class TestCalculateGCStandings:
             ]
         }
 
-        gc = calculate_gc_standings(stage_results, race_group="A", completed_stages=1)
+        gc = calculate_gc_standings(
+            stage_results, race_group="A", closed_stages=STAGES[:1]
+        )
 
         assert gc.standings[0].gap_to_leader == 0
         assert gc.standings[1].gap_to_leader == 120  # 2 minutes behind
@@ -108,7 +113,9 @@ class TestCalculateGCStandings:
             ],
         }
 
-        gc = calculate_gc_standings(stage_results, race_group="A", completed_stages=2)
+        gc = calculate_gc_standings(
+            stage_results, race_group="A", closed_stages=STAGES[:2]
+        )
 
         # Rider A: 3000 + 2900 = 5900
         # Rider B: 3100 + 2800 = 5900
@@ -118,24 +125,31 @@ class TestCalculateGCStandings:
         assert rider_a.total_adjusted_time_seconds == 5900
         assert rider_b.total_adjusted_time_seconds == 5900
 
-    def test_rider_must_complete_all_stages(self):
-        """Test rider excluded if they haven't completed all stages."""
+    def test_missed_stage_takes_slowest_time_in_group(self):
+        """A rider who misses a closed stage takes the group's slowest time."""
         stage_results = {
             "1": [
-                create_stage_result("Complete Rider", "1", "1", "A", "A1", 3000),
-                create_stage_result("Incomplete Rider", "2", "1", "A", "A2", 3100),
+                create_stage_result("Fast", "1", "1", "A", "A1", 3000),
+                create_stage_result("Absent", "2", "1", "A", "A2", 2900),
             ],
             "2": [
-                create_stage_result("Complete Rider", "1", "2", "A", "A1", 2900),
-                # Rider 2 did not complete stage 2
+                create_stage_result("Fast", "1", "2", "A", "A1", 2800),
+                create_stage_result("Slowest", "3", "2", "A", "A3", 3300),
             ],
         }
 
-        gc = calculate_gc_standings(stage_results, race_group="A", completed_stages=2)
+        gc = calculate_gc_standings(
+            stage_results, race_group="A", closed_stages=STAGES[:2]
+        )
 
-        # Only Complete Rider should be in GC
-        assert len(gc.standings) == 1
-        assert gc.standings[0].rider_name == "Complete Rider"
+        assert [
+            (s.rider_name, s.total_adjusted_time_seconds, s.missed_stages)
+            for s in gc.standings
+        ] == [
+            ("Fast", 3000 + 2800, []),
+            ("Absent", 2900 + 3300, ["2"]),
+            ("Slowest", 3000 + 3300, ["1"]),
+        ]
 
     def test_filters_by_race_group(self):
         """Test only riders in specified race group are included."""
@@ -146,8 +160,12 @@ class TestCalculateGCStandings:
             ]
         }
 
-        gc_a = calculate_gc_standings(stage_results, race_group="A", completed_stages=1)
-        gc_b = calculate_gc_standings(stage_results, race_group="B", completed_stages=1)
+        gc_a = calculate_gc_standings(
+            stage_results, race_group="A", closed_stages=STAGES[:1]
+        )
+        gc_b = calculate_gc_standings(
+            stage_results, race_group="B", closed_stages=STAGES[:1]
+        )
 
         assert len(gc_a.standings) == 1
         assert gc_a.standings[0].rider_name == "Group A Rider"
@@ -163,7 +181,9 @@ class TestCalculateGCStandings:
             "3.1": [create_stage_result("Rider", "1", "3.1", "A", "A1", 3100)],
         }
 
-        gc = calculate_gc_standings(stage_results, race_group="A", completed_stages=3)
+        gc = calculate_gc_standings(
+            stage_results, race_group="A", closed_stages=STAGES[:3]
+        )
 
         assert len(gc.standings) == 1
         stage_times = gc.standings[0].stage_times
@@ -177,10 +197,13 @@ class TestCalculateGCStandings:
         stage_results = {"1": [create_stage_result("Rider", "1", "1", "A", "A1", 3000)]}
 
         gc_provisional = calculate_gc_standings(
-            stage_results, race_group="A", completed_stages=1, is_provisional=True
+            stage_results, race_group="A", closed_stages=STAGES[:1], is_provisional=True
         )
         gc_final = calculate_gc_standings(
-            stage_results, race_group="A", completed_stages=1, is_provisional=False
+            stage_results,
+            race_group="A",
+            closed_stages=STAGES[:1],
+            is_provisional=False,
         )
 
         assert gc_provisional.is_provisional is True
@@ -191,7 +214,7 @@ class TestCalculateGCStandings:
 
     def test_empty_results(self):
         """Test empty results return empty standings."""
-        gc = calculate_gc_standings({}, race_group="A", completed_stages=1)
+        gc = calculate_gc_standings({}, race_group="A", closed_stages=STAGES[:1])
 
         assert len(gc.standings) == 0
 
@@ -202,7 +225,9 @@ class TestCalculateGCStandings:
             "2": [create_stage_result("Rider", "1", "2", "A", "A1", 2900)],
         }
 
-        gc = calculate_gc_standings(stage_results, race_group="A", completed_stages=2)
+        gc = calculate_gc_standings(
+            stage_results, race_group="A", closed_stages=STAGES[:2]
+        )
 
         assert gc.completed_stages == 2
         assert gc.standings[0].stages_completed == 2
@@ -223,7 +248,7 @@ class TestBuildTourStandings:
         tour = build_tour_standings(
             group_a_results,
             group_b_results,
-            completed_stages=1,
+            closed_stages=STAGES[:1],
         )
 
         assert len(tour.group_a.standings) == 1
@@ -238,11 +263,13 @@ class TestBuildTourStandings:
         }
 
         # Less than 7 stages = provisional
-        tour_provisional = build_tour_standings(group_a_results, {}, completed_stages=3)
+        tour_provisional = build_tour_standings(
+            group_a_results, {}, closed_stages=STAGES[:3]
+        )
         assert tour_provisional.group_a.is_provisional is True
 
         # All 7 stages = final
-        tour_final = build_tour_standings(group_a_results, {}, completed_stages=7)
+        tour_final = build_tour_standings(group_a_results, {}, closed_stages=STAGES[:7])
         assert tour_final.group_a.is_provisional is False
 
     def test_last_updated_set(self):
@@ -250,7 +277,7 @@ class TestBuildTourStandings:
         tour = build_tour_standings(
             {},
             {},
-            completed_stages=1,
+            closed_stages=STAGES[:1],
             last_updated="2026-01-06 18:00 UTC",
         )
 
@@ -263,7 +290,7 @@ class TestBuildTourStandings:
         tour = build_tour_standings(
             {},
             {},
-            completed_stages=2,
+            closed_stages=STAGES[:2],
             current_stage="3.1",
         )
 
@@ -273,54 +300,55 @@ class TestBuildTourStandings:
 class TestGCEdgeCases:
     """Edge case tests for GC calculation."""
 
-    def test_rider_completes_extra_stages(self):
-        """Test rider who completes more than required stages."""
-        # Rider has results for stages 1, 2, 3, but only 2 are completed
+    def test_stages_after_the_target_do_not_count(self):
+        """Test only stages up to the target count."""
         stage_results = {
-            "1": [create_stage_result("Eager Rider", "1", "1", "A", "A1", 3000)],
-            "2": [create_stage_result("Eager Rider", "1", "2", "A", "A1", 2900)],
-            "3.1": [
-                create_stage_result("Eager Rider", "1", "3.1", "A", "A1", 3100)
-            ],  # Future stage
+            s: [create_stage_result("Rider", "1", s, "A", "A1", time)]
+            for s, time in (("1", 3000), ("2", 2900), ("3.1", 3100))
         }
 
-        gc = calculate_gc_standings(stage_results, race_group="A", completed_stages=2)
+        gc = calculate_gc_standings(
+            stage_results,
+            race_group="A",
+            closed_stages=STAGES[:3],
+            target_stage="2",
+        )
 
-        # Should only count stages 1 and 2
         assert gc.standings[0].total_adjusted_time_seconds == 5900  # 3000 + 2900
 
-    def test_tie_in_time(self):
-        """Test riders with identical times."""
+    def test_tied_riders_share_a_position(self):
+        """Test equal times share a position, and the next one is skipped."""
         stage_results = {
             "1": [
-                create_stage_result("Rider A", "1", "1", "A", "A1", 3000),
-                create_stage_result("Rider B", "2", "1", "A", "A2", 3000),
+                create_stage_result(f"Rider {i}", str(i), "1", "A", "A1", time)
+                for i, time in enumerate((3000, 3100, 3100, 3200))
             ]
         }
 
-        gc = calculate_gc_standings(stage_results, race_group="A", completed_stages=1)
+        gc = calculate_gc_standings(
+            stage_results, race_group="A", closed_stages=STAGES[:1]
+        )
 
-        # Both should be in standings with same time
-        assert len(gc.standings) == 2
-        assert gc.standings[0].total_adjusted_time_seconds == 3000
-        assert gc.standings[1].total_adjusted_time_seconds == 3000
+        assert [(s.position, s.gap_to_leader) for s in gc.standings] == [
+            (1, 0),
+            (2, 100),
+            (2, 100),
+            (4, 200),
+        ]
 
-        # Positions should be 1 and 2 (stable sort)
-        assert gc.standings[0].position == 1
-        assert gc.standings[1].position == 2
-
-    def test_rider_skips_stage_in_middle(self):
-        """Test rider who skips a stage in the middle is excluded."""
+    def test_stage_nobody_rode_does_not_count(self):
+        """Test a closed stage with no results in the group adds nothing."""
         stage_results = {
-            "1": [create_stage_result("Skipper", "1", "1", "A", "A1", 3000)],
-            # Stage 2 missing for rider
-            "3.1": [create_stage_result("Skipper", "1", "3.1", "A", "A1", 3100)],
+            "1": [create_stage_result("Rider", "1", "1", "A", "A1", 3000)],
+            "3.1": [create_stage_result("Rider", "1", "3.1", "A", "A1", 3100)],
         }
 
-        gc = calculate_gc_standings(stage_results, race_group="A", completed_stages=3)
+        gc = calculate_gc_standings(
+            stage_results, race_group="A", closed_stages=STAGES[:3]
+        )
 
-        # Rider should be excluded (missing stage 2)
-        assert len(gc.standings) == 0
+        assert gc.standings[0].total_adjusted_time_seconds == 6100
+        assert gc.standings[0].missed_stages == []
 
 
 class TestGuestRiderGCFiltering:
@@ -340,7 +368,10 @@ class TestGuestRiderGCFiltering:
         }
 
         gc = calculate_gc_standings(
-            stage_results, race_group="A", completed_stages=1, include_guests=False
+            stage_results,
+            race_group="A",
+            closed_stages=STAGES[:1],
+            include_guests=False,
         )
 
         # Only club rider should be in GC
@@ -361,7 +392,7 @@ class TestGuestRiderGCFiltering:
         }
 
         gc = calculate_gc_standings(
-            stage_results, race_group="A", completed_stages=1, include_guests=True
+            stage_results, race_group="A", closed_stages=STAGES[:1], include_guests=True
         )
 
         # Both riders should be in GC
@@ -380,7 +411,7 @@ class TestGuestRiderGCFiltering:
         }
 
         gc = calculate_gc_standings(
-            stage_results, race_group="A", completed_stages=1, include_guests=True
+            stage_results, race_group="A", closed_stages=STAGES[:1], include_guests=True
         )
 
         assert len(gc.standings) == 1
@@ -399,32 +430,33 @@ class TestGuestRiderGCFiltering:
         }
 
         gc = calculate_gc_standings(
-            stage_results, race_group="A", completed_stages=1, include_guests=False
+            stage_results,
+            race_group="A",
+            closed_stages=STAGES[:1],
+            include_guests=False,
         )
 
         # Only club rider should be in GC
         assert len(gc.standings) == 1
         assert gc.standings[0].rider_name == "Club Rider"
 
-    def test_guest_rider_must_complete_all_stages_when_included(self):
-        """Test guest riders must complete all stages when included in GC."""
+    def test_guest_does_not_set_the_missed_stage_time(self):
+        """Test the slowest club member sets the time, not a slower guest."""
         stage_results = {
             "1": [
-                create_stage_result(
-                    "Guest Rider", "1", "1", "A", "A1", 3000, guest=True
-                ),
+                create_stage_result("Absent", "1", "1", "A", "A1", 3000),
             ],
             "2": [
-                # Guest rider did not complete stage 2
+                create_stage_result("Club", "2", "2", "A", "A1", 3100),
+                create_stage_result("Guest", "3", "2", "A", "A1", 4000, guest=True),
             ],
         }
 
         gc = calculate_gc_standings(
-            stage_results, race_group="A", completed_stages=2, include_guests=True
+            stage_results, race_group="A", closed_stages=STAGES[:2]
         )
 
-        # Guest rider should be excluded (didn't complete all stages)
-        assert len(gc.standings) == 0
+        assert gc.get_by_rider_id("1").stage_times == {"1": 3000, "2": 3100}
 
     def test_build_tour_standings_respects_guest_flag(self):
         """Test build_tour_standings passes include_guests parameter."""
@@ -445,7 +477,7 @@ class TestGuestRiderGCFiltering:
         tour_excluded = build_tour_standings(
             group_a_results,
             group_b_results,
-            completed_stages=1,
+            closed_stages=STAGES[:1],
             include_guests=False,
         )
 
@@ -458,7 +490,7 @@ class TestGuestRiderGCFiltering:
         tour_included = build_tour_standings(
             group_a_results,
             group_b_results,
-            completed_stages=1,
+            closed_stages=STAGES[:1],
             include_guests=True,
         )
 

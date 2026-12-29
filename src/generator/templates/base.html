@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}KWCC {{ tour_name }}{% endblock %}</title>
+    <title>{% block title %}KWCC {{ tour_name }}{% endblock %} (unofficial)</title>
     <link rel="stylesheet" href="{{ url_prefix|default('') }}css/styles.css">
     {% block extra_head %}{% endblock %}
 </head>
@@ -35,6 +35,12 @@
             </nav>
         </div>
     </header>
+
+    <div class="unofficial-banner">
+        <strong>Unofficial live results.</strong>
+        The official results are at <a href="https://tdz.kwcc.uk/">tdz.kwcc.uk</a>.
+        Handicaps are worked out differently there, so times and positions may not match.
+    </div>
 
     {% if is_mock_data %}
     <div class="mock-data-banner">

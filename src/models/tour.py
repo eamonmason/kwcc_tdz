@@ -488,6 +488,12 @@ class TourConfig(BaseModel):
         ]
 
     @property
+    def is_final(self) -> bool:
+        """Check if every stage has closed and its last results are captured."""
+        now = datetime.now(UTC)
+        return all(now > s.end_datetime + CAPTURE_GRACE for s in self.stages)
+
+    @property
     def completed_stages(self) -> list[Stage]:
         """Get all completed stages."""
         return [s for s in self.stages if s.is_complete]

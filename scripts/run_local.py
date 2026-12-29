@@ -135,17 +135,15 @@ def generate_website_from_cache(output_dir: Path) -> tuple[list[Path] | None, bo
         if tour_config.completed_stages:
             current_stage = tour_config.completed_stages[-1].number
         else:
-            current_stage = 1
+            current_stage = STAGE_ORDER[0]
         is_stage_in_progress = False
 
-    # Count actual completed stages from tour config
-    completed_stages = len(tour_config.completed_stages)
     last_updated = datetime.now().strftime("%Y-%m-%d %H:%M UTC")
 
     tour_standings = build_tour_standings(
         group_a_results,
         group_b_results,
-        completed_stages,
+        [s.number for s in tour_config.completed_stages],
         current_stage,
         last_updated,
         is_stage_in_progress,
@@ -286,7 +284,7 @@ def generate_sample_website(output_dir: Path, num_stages: int = 3):
     tour_standings = build_tour_standings(
         group_a_results,
         group_b_results,
-        completed_stages=num_stages,
+        closed_stages=stages_to_generate,
         current_stage=current_stage,
         last_updated=last_updated,
         is_stage_in_progress=False,  # Mock data shows final results

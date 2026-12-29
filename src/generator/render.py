@@ -6,8 +6,13 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from src.models.result import StageResult
-from src.models.standings import TourStandings
+from src.models.standings import GCStandings, TourStandings
 from src.models.tour import STAGE_ORDER, TOTAL_STAGES, TourConfig
+from src.processor.gc_standings import (
+    calculate_gc_standings,
+    calculate_women_gc_standings,
+)
+from src.processor.handicap import _calculate_positions_and_gaps
 
 
 def create_jinja_env(template_dir: str | Path | None = None) -> Environment:
@@ -39,6 +44,25 @@ def _format_tour_dates(tour_config: TourConfig) -> str:
     start = min(s.start_date for s in tour_config.stages)
     end = max(s.end_date for s in tour_config.stages)
     return f"{start.day} {start:%B} to {end.day} {end:%B %Y}"
+
+
+def _previous_positions(
+    previous: GCStandings, current: GCStandings | None
+) -> dict[str, int]:
+    """
+    Get each rider's position after the previous stage.
+
+    Riders who are not ranked now are left out. Otherwise everyone would seem to
+    move up while others have yet to ride the open stage.
+    """
+    ranked_now = {s.rider_id for s in current.standings} if current else set()
+    before = {
+        s.rider_id: s.position for s in previous.standings if s.rider_id in ranked_now
+    }
+    return {
+        rider_id: 1 + sum(other < position for other in before.values())
+        for rider_id, position in before.items()
+    }
 
 
 class WebsiteGenerator:
@@ -153,65 +177,34 @@ class WebsiteGenerator:
 
         # Get previous stage number
         prev_stage_num, _ = tour_config.get_adjacent_stages(
-            tour_standings.current_stage
+            tour_standings.latest_stage or STAGE_ORDER[0]
         )
 
         if stage_results and prev_stage_num:
-            from src.processor.gc_standings import (
-                calculate_gc_standings,
-                calculate_women_gc_standings,
+            # Rank riders as they were after the previous stage
+            results = (
+                {num: group_a for num, (group_a, _, _) in stage_results.items()},
+                {num: group_b for num, (_, group_b, _) in stage_results.items()},
             )
-
-            # Build stage results dicts for previous stage GC calculation
-            group_a_results: dict[str, list[StageResult]] = {}
-            group_b_results: dict[str, list[StageResult]] = {}
-
-            for stage_num, (group_a, group_b, _) in stage_results.items():
-                group_a_results[stage_num] = group_a
-                group_b_results[stage_num] = group_b
-
-            # Calculate GC for previous stage
-            completed_stages = tour_standings.group_a.completed_stages
-            # Get the index of prev_stage in STAGE_ORDER for completed stages count
-            try:
-                prev_stage_idx = STAGE_ORDER.index(prev_stage_num)
-                prev_completed = prev_stage_idx + 1  # 1-indexed count
-            except ValueError:
-                prev_completed = completed_stages
-
-            prev_gc_a = calculate_gc_standings(
-                group_a_results,
-                "A",
-                prev_completed,
-                tour_standings.is_provisional,
-                include_guests=True,
-                target_stage=prev_stage_num,
-                include_dns=False,
+            options = {
+                "closed_stages": tour_standings.closed_stages,
+                "target_stage": prev_stage_num,
+                "include_guests": True,
+            }
+            position_changes_a, position_changes_b, position_changes_women = (
+                _previous_positions(previous, current)
+                for previous, current in (
+                    (
+                        calculate_gc_standings(results[0], "A", **options),
+                        tour_standings.group_a,
+                    ),
+                    (
+                        calculate_gc_standings(results[1], "B", **options),
+                        tour_standings.group_b,
+                    ),
+                    (calculate_women_gc_standings(*results, **options), women_gc),
+                )
             )
-            prev_gc_b = calculate_gc_standings(
-                group_b_results,
-                "B",
-                prev_completed,
-                tour_standings.is_provisional,
-                include_guests=True,
-                target_stage=prev_stage_num,
-                include_dns=False,
-            )
-            prev_gc_women = calculate_women_gc_standings(
-                group_a_results,
-                group_b_results,
-                prev_completed,
-                tour_standings.is_provisional,
-                include_guests=True,
-            )
-
-            # Build position maps (rider_id -> position)
-            for standing in prev_gc_a.standings:
-                position_changes_a[standing.rider_id] = standing.position
-            for standing in prev_gc_b.standings:
-                position_changes_b[standing.rider_id] = standing.position
-            for standing in prev_gc_women.standings:
-                position_changes_women[standing.rider_id] = standing.position
 
         # Get active stage objects for display
         active_stage_objects = [
@@ -259,16 +252,9 @@ class WebsiteGenerator:
         Returns:
             Path to generated file
         """
-        from src.processor.gc_standings import (
-            calculate_gc_standings,
-            calculate_women_gc_standings,
-        )
-
-        # Determine available stages from results (using STAGE_ORDER)
-        available_stages = [s for s in STAGE_ORDER if s in stage_results]
-        max_stage_num = available_stages[-1] if available_stages else STAGE_ORDER[0]
-        max_stage_idx = STAGE_ORDER.index(max_stage_num) if available_stages else 0
-        completed_stages = tour_standings.group_a.completed_stages
+        # Offer every stage up to the latest one that has closed or has results
+        default_stage = tour_standings.latest_stage or STAGE_ORDER[0]
+        stages_to_calculate = STAGE_ORDER[: STAGE_ORDER.index(default_stage) + 1]
 
         # Build stage results dict for GC calculation
         group_a_results: dict[str, list[StageResult]] = {}
@@ -283,65 +269,32 @@ class WebsiteGenerator:
         gc_by_stage_b = {}
         gc_by_stage_women = {}
 
-        stages_to_calculate = STAGE_ORDER[: max_stage_idx + 1]
-        for idx, stage_num in enumerate(stages_to_calculate):
-            # completed_count is 1-indexed (how many stages completed up to this one)
-            completed_count = idx + 1
-
-            # Include DNS riders for any active stage in progress (handles concurrent stages)
-            include_dns_riders = (
-                stage_num in tour_standings.active_stages
-                and tour_standings.is_stage_in_progress
-            )
-
+        for stage_num in stages_to_calculate:
+            options = {
+                "closed_stages": tour_standings.closed_stages,
+                "target_stage": stage_num,
+                "is_provisional": tour_standings.is_provisional,
+                "include_guests": True,
+                "include_pending": True,
+            }
             gc_by_stage_a[stage_num] = calculate_gc_standings(
-                group_a_results,
-                "A",
-                completed_count,
-                tour_standings.is_provisional,
-                include_guests=True,
-                target_stage=stage_num,
-                include_dns=include_dns_riders,
+                group_a_results, "A", **options
             )
             gc_by_stage_b[stage_num] = calculate_gc_standings(
-                group_b_results,
-                "B",
-                completed_count,
-                tour_standings.is_provisional,
-                include_guests=True,
-                target_stage=stage_num,
-                include_dns=include_dns_riders,
+                group_b_results, "B", **options
             )
             gc_by_stage_women[stage_num] = calculate_women_gc_standings(
-                group_a_results,
-                group_b_results,
-                completed_count,
-                tour_standings.is_provisional,
-                include_guests=True,
+                group_a_results, group_b_results, **options
             )
 
-        # Calculate overall women's GC
-        women_gc = calculate_women_gc_standings(
-            group_a_results,
-            group_b_results,
-            completed_stages,
-            tour_standings.is_provisional,
-            include_guests=True,
-        )
-        women_gc.last_updated = tour_standings.last_updated
-
-        # Default to current stage or final available stage
-        default_stage = (
-            tour_standings.current_stage
-            if tour_standings.is_stage_in_progress
-            else max_stage_num
-        )
-
         context = {
-            "group_a": tour_standings.group_a,
-            "group_b": tour_standings.group_b,
-            "women_gc": women_gc,
-            "completed_stages": completed_stages,
+            "completed_stages": len(tour_standings.closed_stages),
+            "closed_stages": tour_standings.closed_stages,
+            "active_stages": (
+                tour_standings.active_stages
+                if tour_standings.is_stage_in_progress
+                else []
+            ),
             "is_provisional": tour_standings.is_provisional,
             "last_updated": tour_standings.last_updated,
             "gc_by_stage_a": gc_by_stage_a,
@@ -349,8 +302,6 @@ class WebsiteGenerator:
             "gc_by_stage_women": gc_by_stage_women,
             "available_stages": stages_to_calculate,
             "default_stage": default_stage,
-            "current_stage": tour_standings.current_stage,
-            "is_stage_in_progress": tour_standings.is_stage_in_progress,
         }
 
         content = self._render_template("gc.html", context)
@@ -464,8 +415,6 @@ class WebsiteGenerator:
         Returns:
             Path to generated file
         """
-        from src.processor.handicap import split_results_by_gender
-
         stage = tour_config.get_stage(stage_number)
 
         all_results = group_a_results + group_b_results
@@ -478,14 +427,11 @@ class WebsiteGenerator:
         courses = stage.courses if stage else []
         has_penalty_events = any(c.has_penalties for c in courses)
 
-        # Split results by gender for women's sections
-        women_a, _ = split_results_by_gender(group_a_results)
-        women_b, _ = split_results_by_gender(group_b_results)
-        all_women = women_a + women_b
-        # Recalculate positions for combined women's results
-        from src.processor.handicap import _calculate_positions_and_gaps
-
-        all_women = _calculate_positions_and_gaps(all_women, use_stage_time=True)
+        # Rank the women from both groups together
+        all_women = _calculate_positions_and_gaps(
+            [r for r in group_a_results + group_b_results if r.gender == "F"],
+            use_stage_time=True,
+        )
 
         # Get previous and next stages for navigation
         prev_stage, next_stage = tour_config.get_adjacent_stages(stage_number)
@@ -539,8 +485,6 @@ class WebsiteGenerator:
         self.copy_static_assets()
 
         # Calculate women's GC for index page
-        from src.processor.gc_standings import calculate_women_gc_standings
-
         # Build stage results dict for GC calculation
         group_a_results: dict[str, list[StageResult]] = {}
         group_b_results: dict[str, list[StageResult]] = {}
@@ -552,7 +496,8 @@ class WebsiteGenerator:
         women_gc = calculate_women_gc_standings(
             group_a_results,
             group_b_results,
-            tour_standings.group_a.completed_stages,
+            tour_standings.closed_stages,
+            tour_standings.latest_stage,
             tour_standings.is_provisional,
             include_guests=True,
         )

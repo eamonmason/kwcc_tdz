@@ -152,7 +152,7 @@ class StageResultsManager:
         return build_tour_standings(
             group_a_results,
             group_b_results,
-            completed_stages,
+            completed_stages_list,
             current_stage,
             last_updated,
             is_stage_in_progress,

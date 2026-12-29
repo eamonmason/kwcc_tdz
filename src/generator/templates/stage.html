@@ -223,6 +223,8 @@
                         data-position="{{ result.position }}"
                         data-rider_name="{{ result.rider_name }}"
                         data-stage_time_seconds="{{ result.stage_time_seconds }}"
+                        data-time="{{ result.stage_time_seconds }}"
+                        data-rider-id="{{ result.rider_id }}"
                         data-gap_to_leader="{{ result.gap_to_leader }}"
                         data-handicap_group="{{ result.handicap_group }}"
                         data-raw_time_seconds="{{ result.raw_time_seconds }}"
@@ -299,6 +301,8 @@
                         data-position="{{ result.position }}"
                         data-rider_name="{{ result.rider_name }}"
                         data-stage_time_seconds="{{ result.stage_time_seconds }}"
+                        data-time="{{ result.stage_time_seconds }}"
+                        data-rider-id="{{ result.rider_id }}"
                         data-gap_to_leader="{{ result.gap_to_leader }}"
                         data-handicap_group="{{ result.handicap_group }}"
                         data-raw_time_seconds="{{ result.raw_time_seconds }}"
@@ -375,6 +379,8 @@
                         data-position="{{ result.position }}"
                         data-rider_name="{{ result.rider_name }}"
                         data-stage_time_seconds="{{ result.stage_time_seconds }}"
+                        data-time="{{ result.stage_time_seconds }}"
+                        data-rider-id="{{ result.rider_id }}"
                         data-gap_to_leader="{{ result.gap_to_leader }}"
                         data-handicap_group="{{ result.handicap_group }}"
                         data-raw_time_seconds="{{ result.raw_time_seconds }}"
@@ -447,7 +453,10 @@
                 </thead>
                 <tbody>
                     {% for result in uncategorized_results %}
-                    <tr class="{% if result.has_penalty %} penalty-row{% endif %}"
+                    <tr class="{% if result.has_penalty %} penalty-row{% endif %}{% if result.guest %} guest-row{% endif %}"
+                        data-guest="{{ 'true' if result.guest else 'false' }}"
+                        data-time="{{ result.stage_time_seconds }}"
+                        data-rider-id="{{ result.rider_id }}"
                         data-position="{{ result.position }}"
                         data-rider_name="{{ result.rider_name }}"
                         data-raw_time_seconds="{{ result.raw_time_seconds }}"
@@ -495,7 +504,8 @@
     <h4>Scoring Information</h4>
     <p>
         <strong>Stage Time</strong> = Raw Time + Penalty (used for stage positions)<br>
-        <strong>GC Time</strong> = Raw Time + Handicap + Penalty (used for overall classification)
+        <strong>GC Time</strong> = the total of your Stage Times + your Handicap, added once<br>
+        Only group rides count. Races do not
     </p>
     {% if has_penalty_events %}
     <p>
@@ -549,79 +559,10 @@ document.querySelectorAll('.sortable-table').forEach(table => {
     });
 });
 
-// Global guest rider filter with localStorage persistence
-(function() {
-    const STORAGE_KEY = 'kwcc-tdz-show-guests';
-    const checkbox = document.getElementById('global-show-guests');
+{% include "_ranking.js" %}
 
-    if (!checkbox) return;
-
-    // Load saved state from localStorage (default to true if not set)
-    const savedState = localStorage.getItem(STORAGE_KEY);
-    const showGuests = savedState === null ? true : savedState === 'true';
-    checkbox.checked = showGuests;
-
-    // Get medal HTML for position
-    function getMedalHtml(position) {
-        if (position === 1) return '<span class="medal gold">&#129351;</span>';
-        if (position === 2) return '<span class="medal silver">&#129352;</span>';
-        if (position === 3) return '<span class="medal bronze">&#129353;</span>';
-        return position.toString();
-    }
-
-    // Recalculate positions within a table excluding hidden guest rows
-    function recalculatePositions(table, showGuests) {
-        const tbody = table.querySelector('tbody');
-        if (!tbody) return;
-
-        const rows = Array.from(tbody.querySelectorAll('tr'));
-        let position = 1;
-
-        rows.forEach(row => {
-            const isGuest = row.dataset.guest === 'true';
-            const posCell = row.querySelector('.position');
-
-            if (!showGuests && isGuest) {
-                // Hide guest row
-                row.classList.add('hidden');
-                return;
-            } else {
-                row.classList.remove('hidden');
-            }
-
-            // Update position
-            if (posCell) {
-                posCell.innerHTML = getMedalHtml(position);
-                // Update top-three class
-                if (position <= 3) {
-                    row.classList.add('top-three');
-                } else {
-                    row.classList.remove('top-three');
-                }
-            }
-
-            position++;
-        });
-    }
-
-    // Apply guest filter and recalculate positions
-    function applyGuestFilter(show) {
-        // Get all results tables (Group A, Group B, Women's)
-        const tables = document.querySelectorAll('.results-table');
-        tables.forEach(table => {
-            recalculatePositions(table, show);
-        });
-    }
-
-    // Apply initial state
-    applyGuestFilter(showGuests);
-
-    // Listen for changes and persist to localStorage
-    checkbox.addEventListener('change', () => {
-        const show = checkbox.checked;
-        localStorage.setItem(STORAGE_KEY, show.toString());
-        applyGuestFilter(show);
-    });
-})();
+setUpGuestFilter(showGuests => {
+    document.querySelectorAll('.sortable-table').forEach(table => rankTable(table, showGuests));
+});
 </script>
 {% endblock %}

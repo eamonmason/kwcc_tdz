@@ -59,7 +59,7 @@
     {% else %}
     <div class="status-banner final">
         <span class="status-icon">&#10003;</span>
-        Final Results
+        Final results (unofficial)
     </div>
     {% endif %}
 </div>
@@ -120,7 +120,7 @@
                                  alt="{{ standing.rider_name }}"
                                  class="rider-avatar"
                                  onerror="this.classList.add('loading-error')">
-                            <span>{{ standing.rider_name }}</span>
+                            <span>{{ standing.rider_name }}{% if standing.guest %} (guest){% endif %}</span>
                         </div>
                     </td>
                     <td class="handicap">{{ standing.handicap_group }}</td>
@@ -134,7 +134,7 @@
         <p class="view-all"><a href="gc.html#group-a">View all {{ group_a.standings|length }} riders &rarr;</a></p>
         {% endif %}
         {% else %}
-        <p class="no-results">No riders have completed all stages yet</p>
+        <p class="no-results">No results yet</p>
         {% endif %}
     </section>
 
@@ -172,7 +172,7 @@
                                  alt="{{ standing.rider_name }}"
                                  class="rider-avatar"
                                  onerror="this.classList.add('loading-error')">
-                            <span>{{ standing.rider_name }}</span>
+                            <span>{{ standing.rider_name }}{% if standing.guest %} (guest){% endif %}</span>
                         </div>
                     </td>
                     <td class="handicap">{{ standing.handicap_group }}</td>
@@ -186,7 +186,7 @@
         <p class="view-all"><a href="gc.html#group-b">View all {{ group_b.standings|length }} riders &rarr;</a></p>
         {% endif %}
         {% else %}
-        <p class="no-results">No riders have completed all stages yet</p>
+        <p class="no-results">No results yet</p>
         {% endif %}
     </section>
 
@@ -224,7 +224,7 @@
                                  alt="{{ standing.rider_name }}"
                                  class="rider-avatar"
                                  onerror="this.classList.add('loading-error')">
-                            <span>{{ standing.rider_name }}</span>
+                            <span>{{ standing.rider_name }}{% if standing.guest %} (guest){% endif %}</span>
                         </div>
                     </td>
                     <td class="handicap">{{ standing.handicap_group }}</td>
@@ -238,7 +238,7 @@
         <p class="view-all"><a href="gc.html#women-gc">View all {{ women_gc.standings|length }} riders &rarr;</a></p>
         {% endif %}
         {% else %}
-        <p class="no-results">No women riders have completed all stages yet</p>
+        <p class="no-results">No results yet</p>
         {% endif %}
     </section>
 </div>
@@ -265,7 +265,7 @@
         </div>
     </div>
     <p class="handicap-note">
-        <strong>GC Rule:</strong> Riders must complete ALL stages to appear in the GC standings.
+        <strong>GC Rule:</strong> Your handicap is added once to your total time. If you miss a stage, you take the slowest stage time in your group. While a stage is open, only riders who have ridden it are ranked.
     </p>
 </section>
 {% endblock %}

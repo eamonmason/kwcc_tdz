@@ -1,283 +1,197 @@
 """GC standings calculation."""
 
+from collections.abc import Collection
+
 from src.models.result import StageResult
 from src.models.standings import GCStanding, GCStandings, TourStandings
 from src.models.tour import STAGE_ORDER, TOTAL_STAGES
+from src.processor.ranking import rank_by_time
+
+StageResults = dict[str, list[StageResult]]
+
+
+def get_latest_stage(
+    closed_stages: Collection[str], *results: StageResults
+) -> str | None:
+    """Get the last stage that has closed or has any results."""
+    reached = [
+        s for s in STAGE_ORDER if s in closed_stages or any(r.get(s) for r in results)
+    ]
+    return reached[-1] if reached else None
+
+
+def get_missed_stage_time(results: list[StageResult]) -> int | None:
+    """
+    Get the time given to a rider who misses a stage: the group's slowest.
+
+    This is a stage time (raw + penalty), because GC adds each rider's own
+    handicap once, to their total. Guests set it only if no club member rode.
+    """
+    club = [r for r in results if not r.guest]
+    return max((r.stage_time_seconds for r in club or results), default=None)
 
 
 def calculate_gc_standings(
-    all_stage_results: dict[str, list[StageResult]],
+    all_stage_results: StageResults,
     race_group: str,
-    completed_stages: int,
+    closed_stages: Collection[str],
+    target_stage: str | None = None,
     is_provisional: bool = True,
     include_guests: bool = False,
-    target_stage: str | None = None,
-    include_dns: bool = False,
+    include_pending: bool = False,
 ) -> GCStandings:
     """
-    Calculate GC standings from all stage results.
+    Calculate GC standings for Group A or B, up to and including a stage.
 
-    Riders must complete ALL stages to appear in GC standings.
+    A rider's total is their stage times (raw + penalty) plus their handicap,
+    which is added once. For each closed stage they missed, they take the
+    group's slowest time. Nobody is eliminated.
+
+    A rider who has not yet ridden a stage that is still open is "pending": they
+    may still ride it, so they are not ranked. A stage nobody in the group has
+    ridden does not count for anyone.
 
     Args:
-        all_stage_results: Dict mapping stage number to list of stage results
+        all_stage_results: Stage number -> stage results
         race_group: Race group ("A" or "B")
-        completed_stages: Number of stages that have been completed
-        is_provisional: Whether the tour is still in progress
-        include_guests: Whether to include guest riders in standings (default: False)
-        target_stage: Calculate GC up to this stage (defaults to completed_stages)
-        include_dns: Include DNS riders who completed all prior stages (default: False)
+        closed_stages: Numbers of the stages that have closed
+        target_stage: Last stage to count (default: the latest closed or ridden)
+        is_provisional: Whether the standings can still change
+        include_guests: Whether to include guest riders
+        include_pending: Whether to list pending riders, unranked, at the end
 
     Returns:
         GCStandings for the race group
     """
-    # Default target_stage to the Nth stage in STAGE_ORDER (where N = completed_stages)
-    if target_stage is None:
-        target_stage = (
-            STAGE_ORDER[completed_stages - 1]
-            if completed_stages > 0
-            else STAGE_ORDER[0]
-        )
+    target_stage = target_stage or get_latest_stage(closed_stages, all_stage_results)
+    in_scope = (
+        STAGE_ORDER[: STAGE_ORDER.index(target_stage) + 1] if target_stage else []
+    )
 
-    # Get the index of target_stage in STAGE_ORDER
-    try:
-        target_idx = STAGE_ORDER.index(target_stage)
-    except ValueError:
-        target_idx = 0
+    # Riders without a handicap group are not in GC
+    group_results = {
+        stage: [
+            r
+            for r in all_stage_results.get(stage, [])
+            if r.race_group == race_group and r.handicap_group is not None
+        ]
+        for stage in in_scope
+    }
+    counted = [stage for stage in in_scope if group_results[stage]]
+    missed_times = {
+        stage: get_missed_stage_time(group_results[stage])
+        for stage in counted
+        if stage in closed_stages
+    }
 
-    # Stages required for GC (up to and including target_stage)
-    required_stage_list = STAGE_ORDER[: target_idx + 1]
-    required_stages = set(required_stage_list)
-    prior_stage_list = STAGE_ORDER[:target_idx]
-    prior_stages = set(prior_stage_list)
+    riders: dict[str, dict[str, StageResult]] = {}
+    for stage in counted:
+        for result in group_results[stage]:
+            if include_guests or not result.guest:
+                riders.setdefault(result.rider_id, {})[stage] = result
 
-    # Collect all riders and their results
-    rider_results: dict[str, dict[str, StageResult]] = {}
-
-    for stage_num, results in all_stage_results.items():
-        # Only consider stages up to target_stage
-        if stage_num not in required_stages:
-            continue
-
-        for result in results:
-            # Skip race_group filter for Women's GC (women can be in A or B groups)
-            if race_group != "Women" and result.race_group != race_group:
-                continue
-
-            # Exclude uncategorized riders from GC standings
-            if result.handicap_group is None:
-                continue
-
-            # Exclude guest riders from GC standings (unless explicitly included)
-            if result.guest and not include_guests:
-                continue
-
-            if result.rider_id not in rider_results:
-                rider_results[result.rider_id] = {}
-            rider_results[result.rider_id][stage_num] = result
-
-    # Build GC standings - include riders who completed ALL stages up to target_stage
-    standings: list[GCStanding] = []
-    dns_standings: list[
-        GCStanding
-    ] = []  # Riders who completed prior stages but not target
-
-    for rider_id, stage_results in rider_results.items():
-        # Check if rider completed all stages (up to target_stage)
-        completed = set(stage_results.keys())
-
-        # Get rider info from first result
-        first_result = next(iter(stage_results.values()))
-
-        if not required_stages.issubset(completed):
-            # Check if rider completed all PRIOR stages but not target stage
-            # Only include DNS riders if explicitly requested
-            if (
-                include_dns
-                and prior_stages
-                and prior_stages.issubset(completed)
-                and target_stage not in completed
-            ):
-                # DNS for target stage - include at bottom
-                # Sum stage_time_seconds (raw + penalty), add handicap ONCE
-                total_stage_time = sum(
-                    stage_results[s].stage_time_seconds
-                    for s in prior_stages
-                    if s in stage_results
-                )
-                handicap_seconds = first_result.handicap_seconds
-                total_time = total_stage_time + handicap_seconds
-
-                # Build stage times dict (store stage_time, not adjusted_time)
-                stage_times = {
-                    stage: result.stage_time_seconds
-                    for stage, result in stage_results.items()
-                }
-
-                # Build stage event IDs dict for ZwiftPower links
-                stage_event_ids = {
-                    stage: result.event_id
-                    for stage, result in stage_results.items()
-                    if result.event_id
-                }
-
-                standing = GCStanding(
-                    rider_name=first_result.rider_name,
-                    rider_id=rider_id,
-                    race_group=race_group,
-                    handicap_group=first_result.handicap_group,
-                    total_adjusted_time_seconds=total_time,
-                    stages_completed=len(stage_results),
-                    stage_times=stage_times,
-                    stage_event_ids=stage_event_ids,
-                    position=0,  # Will be set after sorting
-                    gap_to_leader=0,  # Will be set after sorting
-                    is_provisional=is_provisional,
-                    guest=first_result.guest,
-                    is_dns=True,
-                )
-                dns_standings.append(standing)
-            continue
-
-        # Calculate total time from completed stages
-        # IMPORTANT: Sum stage_time_seconds (raw + penalty), NOT adjusted_time_seconds
-        # Handicap is applied ONCE to the GC total, not per-stage
-        total_stage_time = sum(
-            stage_results[s].stage_time_seconds
-            for s in required_stages
-            if s in stage_results
-        )
-
-        # Add handicap ONCE to the total GC time
-        handicap_seconds = first_result.handicap_seconds
-        total_time = total_stage_time + handicap_seconds
-
-        # Build stage times dict (store stage_time, not adjusted_time)
+    ranked: list[GCStanding] = []
+    pending: list[GCStanding] = []
+    for rider_id, ridden in riders.items():
+        latest = list(ridden.values())[-1]
+        missed = [s for s in counted if s not in ridden and s in missed_times]
+        is_pending = any(s not in ridden and s not in missed_times for s in counted)
         stage_times = {
-            stage: result.stage_time_seconds for stage, result in stage_results.items()
+            s: ridden[s].stage_time_seconds if s in ridden else missed_times[s]
+            for s in counted
+            if s in ridden or s in missed_times
         }
-
-        # Build stage event IDs dict for ZwiftPower links
-        stage_event_ids = {
-            stage: result.event_id
-            for stage, result in stage_results.items()
-            if result.event_id
-        }
-
         standing = GCStanding(
-            rider_name=first_result.rider_name,
+            rider_name=latest.rider_name,
             rider_id=rider_id,
             race_group=race_group,
-            handicap_group=first_result.handicap_group,
-            total_adjusted_time_seconds=total_time,
-            stages_completed=len(stage_results),
+            handicap_group=latest.handicap_group,
+            total_adjusted_time_seconds=(
+                sum(stage_times.values()) + latest.handicap_seconds
+            ),
+            stages_completed=len(ridden),
             stage_times=stage_times,
-            stage_event_ids=stage_event_ids,
-            position=0,  # Will be set after sorting
-            gap_to_leader=0,  # Will be set after sorting
+            missed_stages=missed,
+            stage_event_ids={s: r.event_id for s, r in ridden.items() if r.event_id},
             is_provisional=is_provisional,
-            guest=first_result.guest,
+            guest=latest.guest,
+            gender=latest.gender,
+            is_pending=is_pending,
         )
-        standings.append(standing)
+        (pending if is_pending else ranked).append(standing)
 
-    # Sort by total time and calculate positions
-    standings = _calculate_gc_positions_and_gaps(standings)
-
-    # Add DNS riders at the bottom (no positions/gaps calculated)
-    standings.extend(dns_standings)
+    standings = _rank(ranked)
+    if include_pending:
+        standings += sorted(pending, key=lambda s: s.rider_name.lower())
 
     return GCStandings(
         race_group=race_group,
         standings=standings,
-        completed_stages=completed_stages,
+        completed_stages=sum(s in closed_stages for s in in_scope),
         is_provisional=is_provisional,
     )
 
 
-def _calculate_gc_positions_and_gaps(
-    standings: list[GCStanding],
-) -> list[GCStanding]:
-    """
-    Sort GC standings by total time and calculate positions and gaps.
-
-    Args:
-        standings: List of GC standings to process
-
-    Returns:
-        Sorted list with positions and gaps calculated
-    """
-    if not standings:
-        return standings
-
-    # Sort by total adjusted time
-    sorted_standings = sorted(
-        standings,
-        key=lambda s: s.total_adjusted_time_seconds,
-    )
-
-    leader_time = sorted_standings[0].total_adjusted_time_seconds
-
-    for i, standing in enumerate(sorted_standings):
-        standing.position = i + 1
-        standing.gap_to_leader = standing.total_adjusted_time_seconds - leader_time
-
-    return sorted_standings
+def _rank(standings: list[GCStanding]) -> list[GCStanding]:
+    return rank_by_time(standings, lambda s: s.total_adjusted_time_seconds)
 
 
 def calculate_women_gc_standings(
-    group_a_results: dict[str, list[StageResult]],
-    group_b_results: dict[str, list[StageResult]],
-    completed_stages: int,
+    group_a_results: StageResults,
+    group_b_results: StageResults,
+    closed_stages: Collection[str],
+    target_stage: str | None = None,
     is_provisional: bool = True,
     include_guests: bool = False,
+    include_pending: bool = False,
 ) -> GCStandings:
     """
-    Calculate women's GC standings from all groups combined.
+    Calculate women's GC standings across both groups.
 
-    Args:
-        group_a_results: Stage results for Group A
-        group_b_results: Stage results for Group B
-        completed_stages: Number of completed stages
-        is_provisional: Whether the tour is still in progress
-        include_guests: Whether to include guest riders in standings (default: False)
+    These are the women from the Group A and B standings, ranked again, so a
+    woman's total is always the same in both tables. A missed stage therefore
+    takes the slowest time of her whole group, not of the women in it.
 
-    Returns:
-        GCStandings for all women combined
+    See calculate_gc_standings for the arguments.
     """
-    # Combine all results and filter for women
-    all_results: dict[str, list[StageResult]] = {}
-    stages_to_check = STAGE_ORDER[:completed_stages]
-    for stage_num in stages_to_check:
-        stage_results = []
-        if stage_num in group_a_results:
-            stage_results.extend(group_a_results[stage_num])
-        if stage_num in group_b_results:
-            stage_results.extend(group_b_results[stage_num])
+    target_stage = target_stage or get_latest_stage(
+        closed_stages, group_a_results, group_b_results
+    )
+    groups = [
+        calculate_gc_standings(
+            results,
+            race_group,
+            closed_stages,
+            target_stage,
+            is_provisional,
+            include_guests,
+            include_pending,
+        )
+        for race_group, results in (("A", group_a_results), ("B", group_b_results))
+    ]
+    women = [s for group in groups for s in group.standings if s.gender == "F"]
 
-        # Filter for women only
-        women_results = [r for r in stage_results if r.gender == "F"]
-        if women_results:
-            all_results[stage_num] = women_results
-
-    # Calculate standings for women (use "Women" as race_group label)
-    return calculate_gc_standings(
-        all_results,
-        "Women",
-        completed_stages,
-        is_provisional,
-        include_guests,
+    return GCStandings(
+        race_group="Women",
+        standings=[
+            *_rank([s for s in women if not s.is_pending]),
+            *(s for s in women if s.is_pending),
+        ],
+        completed_stages=groups[0].completed_stages,
+        is_provisional=is_provisional,
     )
 
 
 def build_tour_standings(
-    group_a_results: dict[str, list[StageResult]],
-    group_b_results: dict[str, list[StageResult]],
-    completed_stages: int,
+    group_a_results: StageResults,
+    group_b_results: StageResults,
+    closed_stages: Collection[str],
     current_stage: str = "1",
     last_updated: str | None = None,
     is_stage_in_progress: bool = False,
     include_guests: bool = False,
     active_stages: list[str] | None = None,
+    is_provisional: bool | None = None,
 ) -> TourStandings:
     """
     Build complete tour standings for both groups.
@@ -285,35 +199,33 @@ def build_tour_standings(
     Args:
         group_a_results: Stage results for Group A
         group_b_results: Stage results for Group B
-        completed_stages: Number of completed stages
-        current_stage: Current stage number (string, e.g., '1', '3.1', '3.2')
+        closed_stages: Numbers of the stages that have closed
+        current_stage: Current stage number (string, e.g., '1a', '2')
         last_updated: Timestamp of last update
         is_stage_in_progress: Whether a stage is currently active
         include_guests: Whether to include guest riders in standings (default: False)
         active_stages: All currently active stage numbers (for concurrent stages)
+        is_provisional: Whether results can still change (default: until every
+            stage has closed)
 
     Returns:
         TourStandings with both groups
     """
-    is_provisional = completed_stages < TOTAL_STAGES
+    if is_provisional is None:
+        is_provisional = len(closed_stages) < TOTAL_STAGES
+    latest_stage = get_latest_stage(closed_stages, group_a_results, group_b_results)
 
-    group_a = calculate_gc_standings(
-        group_a_results,
-        "A",
-        completed_stages,
-        is_provisional,
-        include_guests,
+    group_a, group_b = (
+        calculate_gc_standings(
+            results,
+            race_group,
+            closed_stages,
+            latest_stage,
+            is_provisional,
+            include_guests,
+        ).model_copy(update={"last_updated": last_updated})
+        for race_group, results in (("A", group_a_results), ("B", group_b_results))
     )
-    group_a.last_updated = last_updated
-
-    group_b = calculate_gc_standings(
-        group_b_results,
-        "B",
-        completed_stages,
-        is_provisional,
-        include_guests,
-    )
-    group_b.last_updated = last_updated
 
     return TourStandings(
         group_a=group_a,
@@ -321,5 +233,7 @@ def build_tour_standings(
         last_updated=last_updated,
         current_stage=current_stage,
         active_stages=active_stages or [current_stage],
+        closed_stages=[s for s in STAGE_ORDER if s in closed_stages],
+        latest_stage=latest_stage,
         is_stage_in_progress=is_stage_in_progress,
     )

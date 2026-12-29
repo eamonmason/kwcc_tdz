@@ -274,39 +274,26 @@ def handler(event, context):  # noqa: ARG001
             f"{len(uncategorized_results)} stages with Uncategorized"
         )
 
-        # Calculate completed stages based on data
-        completed_stages = max(len(group_a_results), len(group_b_results))
-
-        # Determine current stage(s) and provisional status from actual stage dates
-        # current_stages returns all concurrent active stages (e.g., 3.1 and 3.2)
-        active_stages = tour_config.current_stages
+        # Stage status comes from the dates, not from which stages have results
+        closed_stages = [s.number for s in tour_config.completed_stages]
+        active_stages = [s.number for s in tour_config.current_stages]
         if active_stages:
-            # Stage(s) actively in progress - use last one as "current" for GC default
-            active_stage_numbers = [s.number for s in active_stages]
-            current_stage = active_stage_numbers[-1]  # Last in order
-            is_stage_in_progress = True
+            current_stage = active_stages[-1]
         else:
-            # No stage currently active (between stages or tour complete)
-            active_stage_numbers = []
-            if completed_stages > 0:
-                current_stage = STAGE_ORDER[
-                    min(completed_stages - 1, len(STAGE_ORDER) - 1)
-                ]
-            else:
-                current_stage = STAGE_ORDER[0]
-            is_stage_in_progress = False
+            current_stage = closed_stages[-1] if closed_stages else STAGE_ORDER[0]
 
         # Build tour standings (include guests for client-side filtering)
         last_updated = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
         tour_standings = build_tour_standings(
             group_a_results,
             group_b_results,
-            completed_stages,
+            closed_stages,
             current_stage,
             last_updated,
-            is_stage_in_progress,
+            is_stage_in_progress=bool(active_stages),
             include_guests=True,  # Include guests so they can be toggled on/off
-            active_stages=active_stage_numbers,
+            active_stages=active_stages,
+            is_provisional=not tour_config.is_final,
         )
 
         # Generate website
