@@ -6,13 +6,17 @@
 // results processor puts it there (src/site_password.py). Changing the password
 // changes the key, so everyone is asked for the new one.
 //
+// The visitor's browser makes the key from the password, because it is too slow to
+// do here. That is on purpose: it makes guessing slow too. The password itself is
+// never sent.
+//
 // CloudFront limits this file to 10 KB. It cannot read a form that is posted, so
-// the page sends the password in a header.
+// the page sends the key in a header.
 import cf from 'cloudfront';
 import crypto from 'crypto';
 
 const COOKIE = 'tdz-access';
-const HEADER = 'x-site-password';
+const HEADER = 'x-site-key';
 const DAYS = 180;
 
 function sign(key, text) {
@@ -34,14 +38,6 @@ function isValid(cookie, key) {
     const parts = cookie.split('.');
     return parts.length === 2 && Number(parts[0]) > Date.now() / 1000 &&
         same(parts[1], sign(key, parts[0]));
-}
-
-function isPassword(sent, key) {
-    try {
-        return same(sign('kwcc-tdz-site', decodeURIComponent(sent).trim()), key);
-    } catch (error) {
-        return false;
-    }
 }
 
 function answer(statusCode, statusDescription, type, data) {
@@ -88,25 +84,41 @@ const FORM = `<form id="form">
 <label for="password">Club password</label>
 <input id="password" type="password" autocomplete="current-password" aria-describedby="problem" required autofocus>
 <p id="problem" role="alert"></p>
-<button>Show results</button>
+<button id="show">Show results</button>
 </form>
 <p>This is the password shared with club members for the Tour de Zwift. This browser will remember it.</p>
 <script>
+// Must match make_key in src/site_password.py
+async function makeKey(password) {
+    const text = new TextEncoder();
+    const secret = await crypto.subtle.importKey(
+        'raw', text.encode(password.trim()), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits(
+        {name: 'PBKDF2', hash: 'SHA-256', salt: text.encode('kwcc-tdz-site'), iterations: 600000},
+        secret, 256);
+    return Array.from(new Uint8Array(bits), b => b.toString(16).padStart(2, '0')).join('');
+}
+
 document.getElementById('form').addEventListener('submit', async event => {
     event.preventDefault();
     const problem = document.getElementById('problem');
     const password = document.getElementById('password').value;
+    const button = document.getElementById('show');
     problem.textContent = '';
+    button.disabled = true;
+    button.textContent = 'Checking the password';
     try {
         const response = await fetch(location.pathname, {
             cache: 'no-store',
-            headers: {'${HEADER}': encodeURIComponent(password)},
+            headers: {'${HEADER}': await makeKey(password)},
         });
         if (response.ok) location.reload();
         else problem.textContent = 'That password is not right. Try again.';
     } catch (error) {
         problem.textContent = 'Could not connect. Try again.';
     }
+    button.disabled = false;
+    button.textContent = 'Show results';
 });
 </script>`;
 
@@ -127,7 +139,7 @@ async function handler(event) {
 
     const sent = request.headers[HEADER];
     if (sent) {
-        if (!isPassword(sent.value, key)) {
+        if (!same(sent.value, key)) {
             return answer(401, 'Unauthorized', 'text/plain', 'Wrong password');
         }
         const seconds = DAYS * 86400;

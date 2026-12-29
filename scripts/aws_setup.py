@@ -197,7 +197,7 @@ def save_site_password(parameter: str = SITE_PASSWORD_PARAMETER) -> bool:
         logger.error(f"Failed to save the password: {type(e).__name__}")
         return False
 
-    logger.info(f"Saved the website password in {parameter}")
+    logger.info("Saved the website password")
     logger.info("The website uses it within a few minutes, and asks everyone for it")
     return True
 

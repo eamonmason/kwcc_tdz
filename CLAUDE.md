@@ -127,7 +127,7 @@ ignored after 15 minutes in case a run was cut off. Manual runs always go ahead.
 ## Website Password
 
 - Kept only in Parameter Store, encrypted, in `/kwcc-tdz/site-password-prod`. Save or change it with `scripts/aws_setup.py save-site-password`, which asks for it. No deployment is needed
-- `infrastructure/edge/site_password.js` runs in CloudFront before every request. A browser that gives the password gets a cookie for 180 days
+- `infrastructure/edge/site_password.js` runs in CloudFront before every request. The browser makes a key from the password (PBKDF2) and sends that, never the password. If it is right, it gets a cookie for 180 days. The page and `make_key` in `src/site_password.py` must make the same key
 - On each run the processor compares the parameter with `state/site_password.json`. If it has changed, a key made from it goes to a CloudFront key-value store (`src/site_password.py`). Cookies for the old password stop working
 - Until a password is saved, the website shows only "The password has not been set up yet", and the processor updates the pages and then fails, which raises the alarm
 - The CI environment uses the same password

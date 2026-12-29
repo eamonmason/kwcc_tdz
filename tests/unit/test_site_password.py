@@ -74,7 +74,8 @@ def ask_edge(
 
 def sign_in(password: str = PASSWORD, now: float | None = None) -> str:
     """Give the right password, and get the cookie."""
-    answer = ask_edge(make_key(password), {"x-site-password": password}, now=now)
+    key = make_key(password)
+    answer = ask_edge(key, {"x-site-key": key}, now=now)
     assert answer["statusCode"] == 200
     return str(answer["cookies"]["tdz-access"]["value"])
 
@@ -88,24 +89,35 @@ class TestEdgeCheck:
         assert "noindex" in answer["headers"]["x-robots-tag"]["value"]
 
     def test_right_password_gives_a_cookie_that_works(self) -> None:
-        answer = ask_edge(make_key(PASSWORD), {"x-site-password": PASSWORD})
+        key = make_key(PASSWORD)
+        answer = ask_edge(key, {"x-site-key": key})
         attributes = answer["cookies"]["tdz-access"]["attributes"]
         assert {"Secure", "HttpOnly"} <= set(attributes.split("; "))
         passed = ask_edge(make_key(PASSWORD), cookie=sign_in())
         assert passed["uri"] == "/gc.html"
         assert "statusCode" not in passed
 
-    @pytest.mark.parametrize("password", ["wrong", "", PASSWORD.lower(), "%E0%A4%A"])
-    def test_wrong_password_is_refused(self, password: str) -> None:
-        answer = ask_edge(make_key(PASSWORD), {"x-site-password": password})
+    @pytest.mark.parametrize("sent", [make_key("wrong"), PASSWORD, "", "x" * 64])
+    def test_wrong_password_is_refused(self, sent: str) -> None:
+        answer = ask_edge(make_key(PASSWORD), {"x-site-key": sent})
         assert answer["statusCode"] == 401
         assert "cookies" not in answer
 
-    def test_password_can_have_any_characters(self) -> None:
-        # The page sends encodeURIComponent(password), as headers are plain text
-        key = make_key("caf\u00e9 100% \u00a35")
-        answer = ask_edge(key, {"x-site-password": "caf%C3%A9%20100%25%20%C2%A35%20"})
-        assert answer["statusCode"] == 200
+    @pytest.mark.parametrize("password", [PASSWORD, "caf\u00e9 100% \u00a35"])
+    def test_page_makes_the_same_key_as_the_processor(self, password: str) -> None:
+        page = ask_edge(make_key(PASSWORD))["body"]["data"]
+        function = re.search(r"async function makeKey.*?\n}\n", page, re.DOTALL)
+        assert function
+        # A space at the end is easy to add by mistake on a phone
+        typed = json.dumps(password + " ")
+        made = subprocess.run(
+            ["node", "--input-type=module"],
+            input=f"{function[0]} process.stdout.write(await makeKey({typed}));",
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert made.stdout == make_key(password)
 
     def test_new_password_ends_old_cookies(self) -> None:
         old = sign_in("old password")
@@ -128,7 +140,7 @@ class TestEdgeCheck:
             assert answer["statusCode"] == 401, cookie
 
     def test_site_stays_closed_until_a_password_is_saved(self) -> None:
-        for headers in ({}, {"x-site-password": ""}, {"x-site-password": PASSWORD}):
+        for headers in ({}, {"x-site-key": ""}, {"x-site-key": make_key(PASSWORD)}):
             answer = ask_edge(None, headers)
             assert answer["statusCode"] == 503
             assert "not been set up" in answer["body"]["data"]
@@ -139,7 +151,7 @@ class TestEdgeCheck:
     def test_page_has_no_mark_left_in_it(self) -> None:
         data = ask_edge(make_key(PASSWORD))["body"]["data"]
         assert "MESSAGE" not in data
-        assert re.search(r"headers: \{'x-site-password': encodeURIComponent", data)
+        assert "headers: {'x-site-key': await makeKey(password)}" in data
 
 
 class TestPasswordUpdate:

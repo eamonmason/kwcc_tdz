@@ -1,7 +1,6 @@
 """Give the website's password check the key made from the password."""
 
 import hashlib
-import hmac
 import json
 import logging
 import os
@@ -10,7 +9,6 @@ from typing import TYPE_CHECKING
 import boto3
 
 from src.aws_clients import get_ssm_client
-from src.persistence.s3_files import put_if_changed
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
@@ -18,15 +16,20 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 STATE_KEY = "state/site_password.json"
+# Makes each guess slow, in case someone gets hold of the key or a cookie. The
+# page in infrastructure/edge/site_password.js must use the same number
+ROUNDS = 600_000
 
 
 def make_key(password: str) -> str:
     """
-    Make the key that signs cookies, as infrastructure/edge/site_password.js does.
+    Make the key that signs cookies, as the page that asks for the password does.
 
     A new password makes a new key, so cookies given for the old one stop working.
     """
-    return hmac.new(b"kwcc-tdz-site", password.encode(), hashlib.sha256).hexdigest()
+    return hashlib.pbkdf2_hmac(
+        "sha256", password.encode(), b"kwcc-tdz-site", ROUNDS
+    ).hex()
 
 
 def save_key(store_arn: str, key: str) -> None:
@@ -79,6 +82,8 @@ def update_site_password(s3_client: "S3Client", bucket: str) -> bool:
         pass
 
     save_key(store_arn, make_key(password))
-    put_if_changed(s3_client, bucket, STATE_KEY, used)
+    s3_client.put_object(
+        Bucket=bucket, Key=STATE_KEY, Body=used, ContentType="application/json"
+    )
     logger.info("The website now uses the new password")
     return True
