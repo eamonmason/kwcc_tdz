@@ -367,6 +367,7 @@ def _stage_2027(
 # Tour de Zwift 2027 stage configuration
 # In group rides the category letter is the route: A long, B standard, C short.
 # Stages 1a and 1b are different routes in the same Zwift stage.
+# Races do not count for any stage.
 TOUR_STAGES: list[Stage] = [
     _stage_2027(
         "1a", "Watopia", "Figure 8", "figure-8", 30.2, 254, "B", date(2027, 1, 4)
@@ -380,10 +381,6 @@ TOUR_STAGES: list[Stage] = [
         34,
         "C",
         date(2027, 1, 4),
-        # Stage 1 races count, with a penalty. Only the short race uses this route.
-        allow_race_events=True,
-        race_event_penalty_seconds=60,
-        race_name_filter="race (short)",
     ),
     _stage_2027(
         "2",

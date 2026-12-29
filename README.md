@@ -59,8 +59,7 @@ When a rider has multiple results for a stage:
 The system distinguishes between race events and group rides:
 
 - **Race Detection**: Uses regex pattern `\brace\b` (case-insensitive) on event names
-- **Stage 1**: Race events allowed with 60-second penalty
-- **Stages 2-6**: Race events excluded entirely (only group rides count)
+- **2027**: Race events excluded from every stage (only group rides count)
 
 ### Time Penalties
 

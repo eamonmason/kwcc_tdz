@@ -2,7 +2,7 @@
 
 import importlib
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import boto3
 import httpx
@@ -174,16 +174,43 @@ def test_group_ride_letter_decides_the_stage(season):
     assert season.results("1b") == {"Bob": (1700, 0)}
 
 
-def test_races_count_only_on_the_right_route(season):
-    """In races the letter is ability, so B must not be read as Figure 8."""
+def test_stage_1_races_do_not_count(season):
     season.set_riders()
     start = _utc(2027, 1, 5, 18, 30)
     season.zp.add("20", LONG_RACE, start, ("1", "B", 3500), ("2", "C", 3600))
-    season.zp.add("21", SHORT_RACE, start, ("2", "B", 1600))
-    season.zp.add("22", WOMENS_SHORT_RACE, start, ("1", "A", 1650))
+    season.zp.add("21", SHORT_RACE, start, ("1", "B", 1600), ("2", "C", 1600))
+    season.zp.add("22", WOMENS_SHORT_RACE, start, ("1", "C", 1650))
+    season.zp.add("23", RIDE, _utc(2027, 1, 5, 19), ("2", "C", 1700))
     season.run(2027, 1, 5, 20, 5)
     assert season.results("1a") == {}
-    assert season.results("1b") == {"Ann": (1650, 60), "Bob": (1600, 60)}
+    assert season.results("1b") == {"Bob": (1700, 0)}
+
+
+@pytest.mark.parametrize("stage", TourConfig().stages, ids=lambda s: s.number)
+def test_only_monday_5pm_and_6pm_rides_are_penalised(season, stage):
+    name = f"Stage {stage.number[0]} - Tour De Zwift 2027"
+    letter = stage.courses[0].option_letter
+    monday = stage.start_datetime
+    starts = {
+        monday: 0,
+        monday.replace(hour=17): 60,
+        monday.replace(hour=18): 60,
+        monday.replace(hour=19): 0,
+        monday.replace(hour=17) + timedelta(days=1): 0,
+        monday.replace(hour=18) + timedelta(days=1): 0,
+    }
+    riders = [
+        {"name": f"R{i}", "zwiftpower_id": str(i), "handicap_group": "A3"}
+        for i in range(len(starts))
+    ]
+    season.set_riders({"riders": riders})
+    for i, start in enumerate(starts):
+        season.zp.add(str(100 + i), name, start, (str(i), letter, 2700))
+    now = monday + timedelta(days=2)
+    season.run(now.year, now.month, now.day, 20, 5)
+    assert season.results(stage.number) == {
+        f"R{i}": (2700, penalty) for i, penalty in enumerate(starts.values())
+    }
 
 
 def test_races_do_not_count_after_stage_1(season):
