@@ -3,11 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="page-version" content="{{ page_version }}">
     <title>{% block title %}KWCC {{ tour_name }}{% endblock %} (unofficial)</title>
     <link rel="stylesheet" href="{{ url_prefix|default('') }}css/styles.css">
     {% block extra_head %}{% endblock %}
 </head>
-<body>
+<body data-root="{{ url_prefix|default('') }}" data-poll-seconds="{{ poll_seconds }}">
     <header class="site-header">
         <div class="container">
             <h1 class="site-title">
@@ -48,6 +50,8 @@
     </div>
     {% endif %}
 
+    <p class="live-status" id="live-status" role="status"></p>
+
     <main class="main-content">
         <div class="container">
             {% block content %}{% endblock %}
@@ -56,14 +60,9 @@
 
     <footer class="site-footer">
         <div class="container">
-            <p>
-                {% if last_updated %}
-                Last updated: {{ last_updated }}
-                {% endif %}
-                {% if is_provisional %}
-                <span class="provisional-badge">PROVISIONAL</span>
-                {% endif %}
-            </p>
+            {% if is_provisional %}
+            <p><span class="provisional-badge">PROVISIONAL</span></p>
+            {% endif %}
             <p class="footer-links">
                 <a href="https://zwiftpower.com" target="_blank">ZwiftPower</a> |
                 <a href="https://www.zwift.com/tour-de-zwift" target="_blank">Tour de Zwift</a>
@@ -72,5 +71,6 @@
     </footer>
 
     {% block extra_scripts %}{% endblock %}
+    <script src="{{ url_prefix|default('') }}js/live.js"></script>
 </body>
 </html>

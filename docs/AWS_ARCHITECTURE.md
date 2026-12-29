@@ -21,7 +21,7 @@ This document describes the AWS architecture for the KWCC Tour de Zwift results 
 │                             AWS (eu-west-1)                                  │
 │                                                                             │
 │  ┌──────────────────────────────────────────────────────────────────────┐  │
-│  │ EventBridge (Cron: every 15 minutes)                                  │  │
+│  │ EventBridge (Cron: every 3 minutes)                                   │  │
 │  └────────────────────────────────┬─────────────────────────────────────┘  │
 │                                   │                                         │
 │                                   ▼                                         │
@@ -85,6 +85,8 @@ This document describes the AWS architecture for the KWCC Tour de Zwift results 
 |----------|------|---------|
 | S3 Bucket | `kwcc-tdz-2026-data-prod` | Stores configuration and processed results |
 | S3 Bucket | `kwcc-tdz-2026-website-prod` | Hosts static website files |
+| CloudFront Function | `SitePasswordCheck` | Asks visitors for the password |
+| CloudFront KeyValueStore | `SitePasswordStore` | Holds a key made from the password |
 
 ### ComputeStack
 
@@ -93,7 +95,7 @@ This document describes the AWS architecture for the KWCC Tour de Zwift results 
 | Lambda | `kwcc-tdz-data-fetcher-prod` | Fetches ZwiftPower results |
 | Lambda | `kwcc-tdz-results-processor-prod` | Generates website |
 | Lambda Layer | Dependencies | Python packages for Lambdas |
-| EventBridge Rule | `kwcc-tdz-hourly-fetch-prod` | Trigger every 15 minutes |
+| EventBridge Rule | `kwcc-tdz-hourly-fetch-prod` | Trigger every 3 minutes |
 | SNS Topic | `kwcc-tdz-alerts-prod` | Error notifications |
 | CloudWatch Alarms | Various | Monitor Lambda errors/throttles |
 
@@ -106,12 +108,12 @@ This document describes the AWS architecture for the KWCC Tour de Zwift results 
 
 ## Data Flow
 
-1. **Trigger**: EventBridge triggers Data Fetcher Lambda every 15 minutes
+1. **Trigger**: EventBridge triggers Data Fetcher Lambda every 3 minutes. A run stops if the last one is still going
 2. **Event Discovery**:
    - Lambda checks S3 for event IDs (`config/{tour_id}/event_ids.json`)
    - If empty/missing, dynamically discovers events from ZwiftPower API
    - Searches for "Tour de Zwift" events matching stage number and date range
-   - Scores candidates and selects up to 12 events per stage
+   - Scores candidates and keeps every match
 3. **Data Fetch**: Lambda fetches results from ZwiftPower using OAuth
 4. **Result Selection**: Selects best result per rider based on fastest raw time
 5. **Processing**:
@@ -120,9 +122,9 @@ This document describes the AWS architecture for the KWCC Tour de Zwift results 
    - Apply handicap adjustments (based on rider group)
 6. **Storage**: Processed results saved to S3 data bucket
 7. **Website Generation**: Processor Lambda generates HTML from results
-8. **Upload**: HTML uploaded to S3 website bucket
-9. **Cache Invalidation**: CloudFront cache invalidated
-10. **Serving**: CloudFront serves content to users
+8. **Upload**: Changed files uploaded to S3 website bucket
+9. **Caching**: Pages are cached for 15 seconds. Only manual runs invalidate the cache
+10. **Serving**: CloudFront checks the password, then serves content to users. Open pages look for changes every 30 seconds
 
 ## Configuration Files in S3
 
@@ -147,7 +149,7 @@ s3://kwcc-tdz-2026-data-prod/
 
 - **CloudWatch Logs**: All Lambda invocations logged
 - **CloudWatch Alarms**:
-  - Data Fetcher errors
+  - Data Fetcher errors (3 in 15 minutes)
   - Data Fetcher throttles
   - Processor errors
 - **SNS Notifications**: Subscribe email to `kwcc-tdz-alerts-prod` topic
@@ -178,6 +180,14 @@ ZwiftPower signs in through zwift.com, so use a Zwift account. You are asked for
 
 ```bash
 uv run python scripts/aws_setup.py save-login --username your@email.com
+```
+
+### Save the Website Password
+
+You are asked for the password. It is encrypted and there is no charge. Run this again to change it:
+
+```bash
+uv run python scripts/aws_setup.py save-site-password
 ```
 
 ### Upload Configuration
@@ -230,7 +240,7 @@ aws lambda invoke \
 | Event IDs | `data/event_ids.json` | S3 `config/{tour_id}/event_ids.json` |
 | Credentials | Environment variables | Parameter Store |
 | Website Output | `output/` directory | S3 website bucket |
-| Scheduling | Manual | EventBridge, every 15 minutes |
+| Scheduling | Manual | EventBridge, every 3 minutes |
 | CDN | Python HTTP server | CloudFront |
 
 ## Migration from Local to AWS
@@ -270,7 +280,8 @@ aws lambda invoke \
 
 - All S3 buckets are private (no public access)
 - CloudFront uses Origin Access Identity (OAI)
-- ZwiftPower login encrypted in AWS Systems Manager Parameter Store
+- ZwiftPower login and website password encrypted in AWS Systems Manager Parameter Store
+- Visitors need the website password. Every request is checked, including those for cached files
 - IAM roles follow least privilege principle
 - HTTPS enforced via CloudFront
 
@@ -278,8 +289,8 @@ aws lambda invoke \
 
 | Service | Estimated Monthly Cost |
 |---------|----------------------|
-| Lambda | ~$0.50 (invocations every 15 minutes) |
-| S3 | ~$0.10 (minimal storage) |
+| Lambda | ~$1.00 (invocations every 3 minutes) |
+| S3 | ~$0.60 (a few small files written on each run) |
 | CloudFront | ~$1.00 (low traffic) |
-| Parameter Store | No charge (1 standard parameter) |
-| **Total** | **~$1.60/month** |
+| Parameter Store | No charge (2 standard parameters) |
+| **Total** | **~$2.60/month** |

@@ -52,6 +52,8 @@ class ComputeStack(Stack):
         data_bucket: s3.IBucket,
         website_bucket: s3.IBucket,
         zwiftpower_login_parameter: str,
+        site_password_parameter: str,
+        site_password_store_arn: str,
         cloudfront_distribution_id: str = "",
         enable_schedule: bool = True,
         env: Environment | None = None,
@@ -132,6 +134,8 @@ class ComputeStack(Stack):
                 "DATA_BUCKET": data_bucket.bucket_name,
                 "WEBSITE_BUCKET": website_bucket.bucket_name,
                 "CLOUDFRONT_DISTRIBUTION_ID": cloudfront_distribution_id,
+                "SITE_PASSWORD_PARAMETER": site_password_parameter,
+                "SITE_PASSWORD_STORE_ARN": site_password_store_arn,
                 "ENVIRONMENT": environment,
             },
             log_retention=logs.RetentionDays.TWO_WEEKS,
@@ -140,6 +144,22 @@ class ComputeStack(Stack):
         # Grant permissions to processor
         data_bucket.grant_read_write(self.results_processor)
         website_bucket.grant_read_write(self.results_processor)
+
+        # Grant what it needs to pass a new site password to CloudFront. Like the
+        # login, scripts/aws_setup.py creates the parameter
+        ssm.StringParameter.from_secure_string_parameter_attributes(
+            self, "SitePassword", parameter_name=site_password_parameter
+        ).grant_read(self.results_processor)
+        self.results_processor.add_to_role_policy(
+            iam.PolicyStatement(
+                effect=iam.Effect.ALLOW,
+                actions=[
+                    "cloudfront-keyvaluestore:DescribeKeyValueStore",
+                    "cloudfront-keyvaluestore:PutKey",
+                ],
+                resources=[site_password_store_arn],
+            )
+        )
 
         # Grant CloudFront invalidation permissions
         if cloudfront_distribution_id:
@@ -178,6 +198,8 @@ class ComputeStack(Stack):
                 15
             ),  # Increased for Stage 3 processing with rate limiting
             memory_size=512,
+            # The next run is only 3 minutes away, so do not also repeat a failed one
+            retry_attempts=0,
             environment={
                 "DATA_BUCKET": data_bucket.bucket_name,
                 "WEBSITE_BUCKET": website_bucket.bucket_name,
@@ -196,7 +218,8 @@ class ComputeStack(Stack):
         # Grant data fetcher permission to invoke processor Lambda
         self.results_processor.grant_invoke(self.data_fetcher)
 
-        # EventBridge rule to run every 15 minutes, from 5 minutes past the hour.
+        # EventBridge rule to run every 3 minutes, so results are almost live. A run
+        # that is still going when the next one is due makes that one stop.
         # The construct ID and rule name still say "hourly" because changing
         # them would replace the rule.
         # Only enabled for production (CI uses manual invocation)
@@ -205,8 +228,8 @@ class ComputeStack(Stack):
                 self,
                 "HourlyFetchRule",
                 rule_name=f"kwcc-tdz-hourly-fetch-{environment}",
-                schedule=events.Schedule.cron(minute="5/15", hour="*"),
-                description="Fetch ZwiftPower results every 15 minutes",
+                schedule=events.Schedule.cron(minute="*/3", hour="*"),
+                description="Fetch ZwiftPower results every 3 minutes",
             )
 
             hourly_rule.add_target(
@@ -240,17 +263,18 @@ class ComputeStack(Stack):
         )
 
         # CloudWatch Alarms
-        # Data fetcher errors
+        # Data fetcher errors. ZwiftPower can fail for a moment, so alert only if
+        # most runs in 15 minutes fail
         cloudwatch.Alarm(
             self,
             "DataFetcherErrorsAlarm",
             alarm_name=f"kwcc-tdz-data-fetcher-errors-{environment}",
             alarm_description="Data fetcher Lambda errors",
             metric=self.data_fetcher.metric_errors(
-                period=Duration.minutes(5),
+                period=Duration.minutes(15),
                 statistic="Sum",
             ),
-            threshold=1,
+            threshold=3,
             evaluation_periods=1,
             comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
             treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,

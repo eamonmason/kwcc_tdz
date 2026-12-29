@@ -38,6 +38,10 @@ class GCStanding(BaseModel):
         default=False,
         description="Not ranked: has yet to ride a stage that is still open",
     )
+    to_ride: list[str] = Field(
+        default_factory=list,
+        description="Open stages to ride before being ranked, as others have",
+    )
 
     @computed_field
     @property

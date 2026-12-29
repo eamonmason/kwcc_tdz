@@ -36,7 +36,7 @@ if environment == "prod":
     enable_schedule = True  # Enable hourly EventBridge trigger
 elif environment == "ci":
     domain_name = "ci-tdz.kingstonwheelers.cc"
-    login_environment = "prod"  # Uses the same ZwiftPower login
+    login_environment = "prod"  # Uses the same ZwiftPower login and site password
     enable_schedule = False  # Manual invocation only for CI
 else:
     # Other environments (dev, local testing, etc.)
@@ -45,6 +45,7 @@ else:
     enable_schedule = False
 
 zwiftpower_login_parameter = f"/kwcc-tdz/zwiftpower-login-{login_environment}"
+site_password_parameter = f"/kwcc-tdz/site-password-{login_environment}"
 
 # 0. GitHub Actions IAM role (no dependencies, can be deployed independently)
 github_actions_stack = GitHubActionsStack(
@@ -92,6 +93,8 @@ compute_stack = ComputeStack(
     data_bucket=data_stack.data_bucket,
     website_bucket=data_stack.website_bucket,
     zwiftpower_login_parameter=zwiftpower_login_parameter,
+    site_password_parameter=site_password_parameter,
+    site_password_store_arn=data_stack.password_store.key_value_store_arn,
     cloudfront_distribution_id=data_stack.distribution.distribution_id,
     enable_schedule=enable_schedule,
 )

@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 # Default values
 DATA_BUCKET = "kwcc-tdz-2026-data-prod"
 LOGIN_PARAMETER = "/kwcc-tdz/zwiftpower-login-prod"
+SITE_PASSWORD_PARAMETER = "/kwcc-tdz/site-password-prod"
 REGION = "eu-west-1"
 
 # Where the rider list can be. The first is the one in the launch checklist
@@ -166,6 +167,41 @@ def save_login(username: str, parameter: str = LOGIN_PARAMETER) -> bool:
     return True
 
 
+def save_site_password(parameter: str = SITE_PASSWORD_PARAMETER) -> bool:
+    """Ask for the website password, and save it in Parameter Store."""
+    # As in save_login, the password must not be in an argument or an error
+    try:
+        boto3.client("sts", region_name=REGION).get_caller_identity()
+    except Exception as e:
+        logger.error(f"Not saved, because the AWS sign-in failed: {e}")
+        return False
+
+    password = getpass.getpass("Website password: ").strip()
+    if not password:
+        logger.error("Not saved, because no password was given")
+        return False
+    if getpass.getpass("Type it again: ").strip() != password:
+        logger.error("Not saved, because the two passwords are different")
+        return False
+    try:
+        boto3.client("ssm", region_name=REGION).put_parameter(
+            Name=parameter,
+            Description="Password for the KWCC TdZ results website",
+            Value=password,
+            Type="SecureString",
+            Tier="Standard",  # No charge
+            Overwrite=True,
+        )
+    except Exception as e:
+        # The message could contain the password
+        logger.error(f"Failed to save the password: {type(e).__name__}")
+        return False
+
+    logger.info(f"Saved the website password in {parameter}")
+    logger.info("The website uses it within a few minutes, and asks everyone for it")
+    return True
+
+
 def trigger_lambda(function_name: str) -> bool:
     """Manually trigger a Lambda function."""
     logger.info(f"Triggering Lambda: {function_name}")
@@ -255,6 +291,14 @@ def main() -> None:
         "--parameter", default=LOGIN_PARAMETER, help="Parameter Store name"
     )
 
+    # save-site-password command
+    password_parser = subparsers.add_parser(
+        "save-site-password", help="Save the website password (asks for it)"
+    )
+    password_parser.add_argument(
+        "--parameter", default=SITE_PASSWORD_PARAMETER, help="Parameter Store name"
+    )
+
     # trigger command
     trigger_parser = subparsers.add_parser(
         "trigger", help="Trigger Lambda function manually"
@@ -290,6 +334,9 @@ def main() -> None:
     elif args.command == "save-login":
         success = save_login(args.username, args.parameter)
         sys.exit(0 if success else 1)
+
+    elif args.command == "save-site-password":
+        sys.exit(0 if save_site_password(args.parameter) else 1)
 
     elif args.command == "trigger":
         function_name = (

@@ -38,6 +38,71 @@
 </style>
 {% endblock %}
 
+{% macro home_table(id, title, gc, position_changes) %}
+    <section class="group-standings" id="{{ id }}">
+        <h3>{{ title }}</h3>
+        {% if gc and gc.standings %}
+        <table class="results-table">
+            <thead>
+                <tr>
+                    <th>Pos</th>
+                    <th>Rider</th>
+                    <th>Handicap</th>
+                    <th>Total Time</th>
+                    <th>Gap</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for standing in gc.standings[:10] %}
+                <tr class="{% if standing.position <= 3 %}top-three{% endif %}" data-rider-id="{{ standing.rider_id }}">
+                    <td class="position">
+                        {{ standing.position }}
+                        {% if position_changes and standing.rider_id in position_changes %}
+                            {% set prev_pos = position_changes[standing.rider_id] %}
+                            {% set change = prev_pos - standing.position %}
+                            {% if change > 0 %}
+                                <span class="position-change position-up" title="Up {{ change }} from previous stage">(&#8593;{{ change }})</span>
+                            {% elif change < 0 %}
+                                <span class="position-change position-down" title="Down {{ change|abs }} from previous stage">(&#8595;{{ change|abs }})</span>
+                            {% endif %}
+                        {% endif %}
+                    </td>
+                    <td class="rider-name">
+                        <div class="rider-name-with-avatar">
+                            <img src="{{ url_prefix }}avatars/{{ standing.rider_id }}.jpg"
+                                 alt="{{ standing.rider_name }}"
+                                 class="rider-avatar"
+                                 onerror="this.classList.add('loading-error')">
+                            <span>{{ standing.rider_name }}{% if standing.guest %} (guest){% endif %}</span>
+                        </div>
+                    </td>
+                    <td class="handicap">{{ standing.handicap_group }}</td>
+                    <td class="time">{{ standing.total_time_display }}</td>
+                    <td class="gap">{{ standing.gap_display }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% if gc.standings|length > 10 %}
+        <p class="view-all"><a href="gc.html">View all {{ gc.standings|length }} riders &rarr;</a></p>
+        {% endif %}
+        {% else %}
+        <p class="no-results">No results yet</p>
+        {% endif %}
+    </section>
+{% endmacro %}
+
+{% macro change_list(changes) %}
+<ul class="change-list">
+    {% for change in changes %}
+    <li{% if change.rider_id %} data-rider-id="{{ change.rider_id }}"{% endif %}>
+        <time datetime="{{ change.at.isoformat() }}">{{ change.at.strftime('%a %-d %b, %H:%M') }}</time>
+        <span>{{ change.text }}</span>
+    </li>
+    {% endfor %}
+</ul>
+{% endmacro %}
+
 {% block content %}
 <div class="hero">
     <h2>{{ tour_name }}</h2>
@@ -64,6 +129,30 @@
     {% endif %}
 </div>
 
+{% if rider_cards %}
+{% include "_my_rider.html" %}
+{% endif %}
+
+{% if recent_changes %}
+<section class="panel changes" id="changes">
+    <h3>What's changed</h3>
+    {{ change_list(recent_changes) }}
+    {% if older_changes %}
+    <details id="older-changes">
+        <summary>Show earlier changes</summary>
+        {{ change_list(older_changes) }}
+    </details>
+    {% endif %}
+    <p class="panel-note">Times are GMT, and show when each change reached this site.</p>
+</section>
+{% endif %}
+
+<div class="gc-summary">
+    {{ home_table("group-a", "Group A - GC Standings", group_a, position_changes_a) }}
+    {{ home_table("group-b", "Group B - GC Standings", group_b, position_changes_b) }}
+    {{ home_table("women-gc", "Women's GC", women_gc, position_changes_women) }}
+</div>
+
 <section class="stages-overview">
     <h3>Stage Overview</h3>
     <div class="stages-grid">
@@ -84,164 +173,6 @@
         {% endfor %}
     </div>
 </section>
-
-<div class="gc-summary">
-    <section class="group-standings">
-        <h3>Group A - GC Standings</h3>
-        {% if group_a.standings %}
-        <table class="results-table">
-            <thead>
-                <tr>
-                    <th>Pos</th>
-                    <th>Rider</th>
-                    <th>Handicap</th>
-                    <th>Total Time</th>
-                    <th>Gap</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for standing in group_a.standings[:10] %}
-                <tr class="{% if standing.position <= 3 %}top-three{% endif %}">
-                    <td class="position">
-                        {{ standing.position }}
-                        {% if position_changes_a and standing.rider_id in position_changes_a %}
-                            {% set prev_pos = position_changes_a[standing.rider_id] %}
-                            {% set change = prev_pos - standing.position %}
-                            {% if change > 0 %}
-                                <span class="position-change position-up" title="Up {{ change }} from previous stage">(&#8593;{{ change }})</span>
-                            {% elif change < 0 %}
-                                <span class="position-change position-down" title="Down {{ change|abs }} from previous stage">(&#8595;{{ change|abs }})</span>
-                            {% endif %}
-                        {% endif %}
-                    </td>
-                    <td class="rider-name">
-                        <div class="rider-name-with-avatar">
-                            <img src="{{ url_prefix }}avatars/{{ standing.rider_id }}.jpg"
-                                 alt="{{ standing.rider_name }}"
-                                 class="rider-avatar"
-                                 onerror="this.classList.add('loading-error')">
-                            <span>{{ standing.rider_name }}{% if standing.guest %} (guest){% endif %}</span>
-                        </div>
-                    </td>
-                    <td class="handicap">{{ standing.handicap_group }}</td>
-                    <td class="time">{{ standing.total_time_display }}</td>
-                    <td class="gap">{{ standing.gap_display }}</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-        {% if group_a.standings|length > 10 %}
-        <p class="view-all"><a href="gc.html#group-a">View all {{ group_a.standings|length }} riders &rarr;</a></p>
-        {% endif %}
-        {% else %}
-        <p class="no-results">No results yet</p>
-        {% endif %}
-    </section>
-
-    <section class="group-standings">
-        <h3>Group B - GC Standings</h3>
-        {% if group_b.standings %}
-        <table class="results-table">
-            <thead>
-                <tr>
-                    <th>Pos</th>
-                    <th>Rider</th>
-                    <th>Handicap</th>
-                    <th>Total Time</th>
-                    <th>Gap</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for standing in group_b.standings[:10] %}
-                <tr class="{% if standing.position <= 3 %}top-three{% endif %}">
-                    <td class="position">
-                        {{ standing.position }}
-                        {% if position_changes_b and standing.rider_id in position_changes_b %}
-                            {% set prev_pos = position_changes_b[standing.rider_id] %}
-                            {% set change = prev_pos - standing.position %}
-                            {% if change > 0 %}
-                                <span class="position-change position-up" title="Up {{ change }} from previous stage">(&#8593;{{ change }})</span>
-                            {% elif change < 0 %}
-                                <span class="position-change position-down" title="Down {{ change|abs }} from previous stage">(&#8595;{{ change|abs }})</span>
-                            {% endif %}
-                        {% endif %}
-                    </td>
-                    <td class="rider-name">
-                        <div class="rider-name-with-avatar">
-                            <img src="{{ url_prefix }}avatars/{{ standing.rider_id }}.jpg"
-                                 alt="{{ standing.rider_name }}"
-                                 class="rider-avatar"
-                                 onerror="this.classList.add('loading-error')">
-                            <span>{{ standing.rider_name }}{% if standing.guest %} (guest){% endif %}</span>
-                        </div>
-                    </td>
-                    <td class="handicap">{{ standing.handicap_group }}</td>
-                    <td class="time">{{ standing.total_time_display }}</td>
-                    <td class="gap">{{ standing.gap_display }}</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-        {% if group_b.standings|length > 10 %}
-        <p class="view-all"><a href="gc.html#group-b">View all {{ group_b.standings|length }} riders &rarr;</a></p>
-        {% endif %}
-        {% else %}
-        <p class="no-results">No results yet</p>
-        {% endif %}
-    </section>
-
-    <section class="group-standings">
-        <h3>Women's GC</h3>
-        {% if women_gc and women_gc.standings %}
-        <table class="results-table">
-            <thead>
-                <tr>
-                    <th>Pos</th>
-                    <th>Rider</th>
-                    <th>Handicap</th>
-                    <th>Total Time</th>
-                    <th>Gap</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for standing in women_gc.standings[:10] %}
-                <tr class="{% if standing.position <= 3 %}top-three{% endif %}">
-                    <td class="position">
-                        {{ standing.position }}
-                        {% if position_changes_women and standing.rider_id in position_changes_women %}
-                            {% set prev_pos = position_changes_women[standing.rider_id] %}
-                            {% set change = prev_pos - standing.position %}
-                            {% if change > 0 %}
-                                <span class="position-change position-up" title="Up {{ change }} from previous stage">(&#8593;{{ change }})</span>
-                            {% elif change < 0 %}
-                                <span class="position-change position-down" title="Down {{ change|abs }} from previous stage">(&#8595;{{ change|abs }})</span>
-                            {% endif %}
-                        {% endif %}
-                    </td>
-                    <td class="rider-name">
-                        <div class="rider-name-with-avatar">
-                            <img src="{{ url_prefix }}avatars/{{ standing.rider_id }}.jpg"
-                                 alt="{{ standing.rider_name }}"
-                                 class="rider-avatar"
-                                 onerror="this.classList.add('loading-error')">
-                            <span>{{ standing.rider_name }}{% if standing.guest %} (guest){% endif %}</span>
-                        </div>
-                    </td>
-                    <td class="handicap">{{ standing.handicap_group }}</td>
-                    <td class="time">{{ standing.total_time_display }}</td>
-                    <td class="gap">{{ standing.gap_display }}</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-        {% if women_gc.standings|length > 10 %}
-        <p class="view-all"><a href="gc.html#women-gc">View all {{ women_gc.standings|length }} riders &rarr;</a></p>
-        {% endif %}
-        {% else %}
-        <p class="no-results">No results yet</p>
-        {% endif %}
-    </section>
-</div>
 
 <section class="handicap-info">
     <h3>Handicap System</h3>

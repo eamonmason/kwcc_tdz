@@ -96,7 +96,7 @@ def calculate_gc_standings(
         latest = list(ridden.values())[-1]
         assert latest.handicap_group is not None  # Left out above
         missed = [s for s in counted if s not in ridden and s in missed_times]
-        is_pending = any(s not in ridden and s not in missed_times for s in counted)
+        to_ride = [s for s in counted if s not in ridden and s not in missed_times]
         stage_times = {
             s: ridden[s].stage_time_seconds if s in ridden else missed_times[s]
             for s in counted
@@ -117,9 +117,10 @@ def calculate_gc_standings(
             is_provisional=is_provisional,
             guest=latest.guest,
             gender=latest.gender,
-            is_pending=is_pending,
+            is_pending=bool(to_ride),
+            to_ride=to_ride,
         )
-        (pending if is_pending else ranked).append(standing)
+        (pending if to_ride else ranked).append(standing)
 
     standings = _rank(ranked)
     if include_pending:

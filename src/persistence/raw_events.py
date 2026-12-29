@@ -9,6 +9,7 @@ import boto3
 from botocore.exceptions import ClientError
 
 from src.json_types import JsonObject
+from src.persistence.s3_files import put_if_changed
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
@@ -140,13 +141,9 @@ class RawEventStore:
         Args:
             events: Dictionary of events keyed by event_id
         """
-        self.s3_client.put_object(
-            Bucket=self.bucket,
-            Key=self.key,
-            Body=json.dumps(events, indent=2, default=str),
-            ContentType="application/json",
-        )
-        logger.info(f"Saved {len(events)} events to s3://{self.bucket}/{self.key}")
+        content = json.dumps(events, indent=2, default=str)
+        if put_if_changed(self.s3_client, self.bucket, self.key, content):
+            logger.info(f"Saved {len(events)} events to s3://{self.bucket}/{self.key}")
 
     def get_stage_events(
         self,

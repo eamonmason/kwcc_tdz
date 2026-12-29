@@ -187,12 +187,14 @@
     </select>
 </div>
 
+<script type="application/json" id="event-data">{{ event_data | tojson }}</script>
 <div class="chart-container">
     <canvas id="participationChart"></canvas>
 </div>
 
 <div class="time-breakdown">
     <h3>Participation by Day and Time</h3>
+    <div class="table-wrapper">
     <table class="time-table" id="time-table">
         <thead>
             <tr class="day-header">
@@ -209,13 +211,14 @@
         <tbody id="time-table-body">
         </tbody>
     </table>
+    </div>
 </div>
 {% endblock %}
 
 {% block extra_scripts %}
 <script>
 // Event data passed from server
-const eventData = {{ event_data | tojson }};
+let eventData = [];
 
 // Stage colors for the chart
 const stageOrder = {{ stage_order | tojson }};
@@ -296,6 +299,9 @@ function buildChartData(stageFilter) {
 
 // Create or update chart
 function updateChart(stageFilter) {
+    // The chart library comes from another site. The table works without it
+    if (typeof Chart === 'undefined') return;
+
     const { labels, datasets } = buildChartData(stageFilter);
 
     if (chart) {
@@ -404,17 +410,17 @@ function updateTimeTable(stageFilter) {
     }
 }
 
-// Initialize
-document.addEventListener('DOMContentLoaded', function() {
-    updateChart('all');
-    updateTimeTable('all');
+// live.js calls this when the page opens, and after it shows new results
+window.setUpPage = function() {
+    const select = document.getElementById('stage-select');
+    eventData = JSON.parse(document.getElementById('event-data').textContent);
 
-    // Handle stage filter changes
-    document.getElementById('stage-select').addEventListener('change', function() {
-        const stageFilter = this.value;
-        updateChart(stageFilter);
-        updateTimeTable(stageFilter);
-    });
-});
+    function update() {
+        updateTimeTable(select.value);
+        updateChart(select.value);
+    }
+    update();
+    select.addEventListener('change', update);
+};
 </script>
 {% endblock %}

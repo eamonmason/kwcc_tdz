@@ -4,15 +4,23 @@ The first stage opens on Monday 4 January 2027 at 16:00 UTC. Complete steps 1 to
 
 ## 1. Deploy
 
-Merge to `main`. GitHub Actions deploys to production.
+Save the website password first. You are asked for it twice. Until it is saved, visitors see only a message that it has not been set up:
 
-The website should return within 20 minutes, showing "Starts 4 January 2027". If it still shows an error, check that the bucket exists and see why the processor failed:
+```bash
+uv run python scripts/aws_setup.py save-site-password
+```
+
+Then merge to `main`. GitHub Actions deploys to production.
+
+The website should ask for the password within 20 minutes. Enter it, and check that the page shows "Starts 4 January 2027". If it says that the password has not been set up, wait 3 minutes for the next run. If it still does, or shows an error, check that the bucket exists and see why the processor failed:
 
 ```bash
 export AWS_PROFILE=personal AWS_REGION=eu-west-1
 aws s3 ls s3://kwcc-tdz-2026-website-prod
 aws logs tail /aws/lambda/kwcc-tdz-results-processor-prod --since 1h
 ```
+
+To change the password, run `save-site-password` again. Within a few minutes, everyone is asked for the new one. No deployment is needed.
 
 The bucket names still say 2026. Renaming them would mean creating new ones.
 
@@ -30,7 +38,7 @@ The result must show `"signed_in": true` and more than 0 `events_with_results`. 
 uv run python scripts/aws_setup.py save-login --username YOUR_ZWIFT_EMAIL
 ```
 
-ZwiftPower shows no results without a login. If the sign-in fails during the tour, the alarm is raised and the last standings stay on the website.
+ZwiftPower shows no results without a login. If the sign-in fails during the tour, the last standings stay on the website. The alarm is raised after 3 failed runs in 15 minutes.
 
 ## 3. Set up alerts
 
@@ -96,7 +104,7 @@ Then upload the file. It is checked first, and is not uploaded if there is a mis
 uv run python scripts/aws_setup.py upload-handicaps
 ```
 
-The website updates at the next run, usually within 15 minutes. The new minutes apply to every stage of this season. Each season has its own file, and a season without one uses the defaults.
+The website updates at the next run, usually within 5 minutes. The new minutes apply to every stage of this season. Each season has its own file, and a season without one uses the defaults.
 
 ### If a rider's handicap changes
 
@@ -105,8 +113,8 @@ Choose one of these, then upload the riders again:
 - to apply the change to every stage, replace the group in the `Handicap Group` column
 - to apply it from stage 2, keep the `Handicap Group` column as it is and add a `Handicap Group From Stage 2` column. Put the new group there, or leave it blank for riders whose handicap has not changed
 
-You can switch between the two at any time. The website updates at the next run, usually within 15 minutes. The final standings are the same either way, because the handicap is added once. Only the standings after earlier stages, and the group shown on their pages, are different.
+You can switch between the two at any time. The website updates at the next run, usually within 5 minutes. The final standings are the same either way, because the handicap is added once. Only the standings after earlier stages, and the group shown on their pages, are different.
 
 ## 6. Check the first results
 
-The first group rides finish from about 17:00 UTC on 4 January. Check stages 1a and 1b against ZwiftPower that evening.
+The first group rides finish from about 17:00 UTC on 4 January. Check stages 1a and 1b against ZwiftPower that evening. New times should reach the website within about 5 minutes of appearing on ZwiftPower.

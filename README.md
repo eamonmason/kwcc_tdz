@@ -13,7 +13,10 @@ A Python-based web application to track KWCC cycling club's internal Tour de Zwi
 - **GC Calculations**: Computes stage results and GC (General Classification) standings
 - **Women's GC**: Separate overall classification combining women riders from Groups A and B
 - **Static Website**: Generates and hosts results on AWS S3 with CloudFront CDN
-- **Automated Updates**: Updates every 15 minutes, from :05 past the hour
+- **Near-Live Results**: Checks ZwiftPower every 3 minutes, and updates open pages without a reload
+- **Find Me**: Riders choose their name once, and see their place, gaps and stages still to ride
+- **What's Changed**: The home page lists new times and changes of place
+- **Password**: Visitors need a shared password, which can be changed without a deployment
 - **Multi-Year Support**: Handles multiple tour years (e.g., TdZ 2026, TdZ 2027)
 
 ### Known Limitations
@@ -105,7 +108,7 @@ This allows women riders to compete within their own classification while still 
    - Searches for matching stage events by date and route name
 
 2. **Result Fetching**:
-   - Triggered every 15 minutes by EventBridge
+   - Triggered every 3 minutes by EventBridge
    - Fetches results for all discovered events
    - Filters to KWCC riders using `config/riders.json`
 
@@ -130,11 +133,11 @@ The system can operate in two modes:
    - Searches for "Tour de Zwift" events
    - Filters by stage number and date range
    - Scores candidates based on route name match
-   - Returns up to 12 events per stage
+   - Returns every matching event
 
 ### Automation
 
-- **EventBridge Schedule**: `cron(5/15 * * * ? *)` - runs every 15 minutes from :05
+- **EventBridge Schedule**: `cron(*/3 * * * ? *)` - runs every 3 minutes
 - **Lambda Functions**:
   - `kwcc-tdz-data-fetcher-prod`: Fetches and processes results
   - `kwcc-tdz-results-processor-prod`: Generates website
@@ -166,7 +169,12 @@ uv run ruff check .
 # Check types
 uv sync --extra dev --extra cdk
 uv run ty check
+
+# See the website with made-up riders and new results every 15 seconds
+uv run python scripts/run_local.py --demo
 ```
+
+The password tests need Node.js, because they run the code that CloudFront runs.
 
 ### Project Structure
 
