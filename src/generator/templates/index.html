@@ -89,6 +89,9 @@
         {% else %}
         <p class="no-results">No results yet</p>
         {% endif %}
+        {% if gc and gc.left_out %}
+        <p class="panel-note">{{ gc.left_out|list_stages|capitalize }} {{ "is" if gc.left_out|length == 1 else "are" }} left out, because only one group has ridden {{ "it" if gc.left_out|length == 1 else "them" }}.</p>
+        {% endif %}
     </section>
 {% endmacro %}
 

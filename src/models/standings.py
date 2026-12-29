@@ -79,6 +79,10 @@ class GCStandings(BaseModel):
     completed_stages: int = Field(default=0, ge=0, le=7)
     last_updated: str | None = Field(default=None)
     is_provisional: bool = Field(default=True)
+    left_out: list[str] = Field(
+        default_factory=list,
+        description="Stages only one group has ridden, so not in the women's GC",
+    )
 
     @property
     def leader(self) -> GCStanding | None:

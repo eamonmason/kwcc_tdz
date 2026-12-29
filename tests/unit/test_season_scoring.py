@@ -143,6 +143,29 @@ def test_open_stage_lists_riders_who_have_yet_to_ride(season: Season) -> None:
     }
 
 
+def test_first_evening_of_the_womens_gc(season: Season) -> None:
+    """1a and 1b open together, so the groups may not have ridden the same ones."""
+    season.set_riders(riders(Ann="A3 F", Bea="B4 F"))
+    season.zp.add("10", RIDE, utc(2027, 1, 4, 19), ("Ann", "B", 3000))
+    season.zp.add(
+        "11", RIDE, utc(2027, 1, 4, 20), ("Ann", "C", 1700), ("Bea", "C", 2400)
+    )
+    season.run(2027, 1, 4, 21, 3)
+    expected = {"Ann": ("1", "28:20", "-"), "Bea": ("2", "40:00", "+11:40")}
+    assert season.gc_table("1b", "women-gc") == expected
+    note = "Stage 1a is left out, because only one group has ridden it."
+    for page, section_id in (
+        ("index.html", "women-gc"),
+        ("gc.html", "women-gc-stage-1b"),
+    ):
+        section = BeautifulSoup(season.page(page), "lxml").find(id=section_id)
+        assert section
+        text = " ".join(section.get_text(" ").split())
+        assert note in text
+        assert text.index("Ann") < text.index("Bea")
+    assert season.gc_table("1b", "group-a") == {"Ann": ("1", "1:18:20", "-")}
+
+
 def test_home_page_shows_position_changes(season: Season) -> None:
     season.set_riders(riders(X="A3", Y="A3"))
     season.zp.add("10", RIDE, TUESDAY, ("X", "B", 3000), ("Y", "B", 3100))

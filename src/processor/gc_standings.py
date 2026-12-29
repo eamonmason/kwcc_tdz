@@ -31,6 +31,25 @@ def get_missed_stage_time(results: list[StageResult]) -> int:
     return max(r.stage_time_seconds for r in club or results)
 
 
+def _stages_to(target_stage: str | None) -> list[str]:
+    """Get the stages up to and including this one."""
+    return STAGE_ORDER[: STAGE_ORDER.index(target_stage) + 1] if target_stage else []
+
+
+def _stages_ridden(
+    results: StageResults, race_group: str, target_stage: str | None
+) -> set[str]:
+    """Get the stages that anyone ranked in this group has ridden."""
+    return {
+        stage
+        for stage in _stages_to(target_stage)
+        if any(
+            r.race_group == race_group and r.handicap_group is not None
+            for r in results.get(stage, [])
+        )
+    }
+
+
 def calculate_gc_standings(
     all_stage_results: StageResults,
     race_group: str,
@@ -64,9 +83,7 @@ def calculate_gc_standings(
         GCStandings for the race group
     """
     target_stage = target_stage or get_latest_stage(closed_stages, all_stage_results)
-    in_scope = (
-        STAGE_ORDER[: STAGE_ORDER.index(target_stage) + 1] if target_stage else []
-    )
+    in_scope = _stages_to(target_stage)
 
     # Riders without a handicap group are not in GC
     group_results = {
@@ -150,18 +167,37 @@ def calculate_women_gc_standings(
     """
     Calculate women's GC standings across both groups.
 
-    These are the women from the Group A and B standings, ranked again, so a
-    woman's total is always the same in both tables. A missed stage therefore
-    takes the slowest time of her whole group, not of the women in it.
+    These are the women from the Group A and B standings, ranked again. A missed
+    stage therefore takes the slowest time of the rider's whole group, not of the
+    women in it.
+
+    Only stages that both groups have ridden count, so that every total is for the
+    same stages. A total can therefore be lower here than in the group's own
+    standings until the other group rides. If all the women are in one group, every
+    stage that group has ridden counts.
 
     See calculate_gc_standings for the arguments.
     """
     target_stage = target_stage or get_latest_stage(
         closed_stages, group_a_results, group_b_results
     )
+    ridden = [
+        _stages_ridden(results, race_group, target_stage)
+        for race_group, results in (("A", group_a_results), ("B", group_b_results))
+        if any(
+            r.gender == "F"
+            and r.race_group == race_group
+            and r.handicap_group is not None
+            and (include_guests or not r.guest)
+            for stage in _stages_to(target_stage)
+            for r in results.get(stage, [])
+        )
+    ]
+    counted = set.intersection(*ridden) if ridden else set()
+    left_out = [s for s in STAGE_ORDER if s in set().union(*ridden) - counted]
     groups = [
         calculate_gc_standings(
-            results,
+            {stage: r for stage, r in results.items() if stage in counted},
             race_group,
             closed_stages,
             target_stage,
@@ -181,6 +217,7 @@ def calculate_women_gc_standings(
         ],
         completed_stages=groups[0].completed_stages,
         is_provisional=is_provisional,
+        left_out=left_out,
     )
 
 

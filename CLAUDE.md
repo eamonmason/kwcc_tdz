@@ -172,7 +172,7 @@ The final GC is the same either way.
 - **Total**: sum of stage times (raw + penalty) plus the handicap
 - **Missed stage**: once the stage closes, the rider takes the slowest stage time in their group. Club members set it, or guests if no club member rode
 - **Open stage**: riders who have not ridden it are listed as pending and not ranked
-- **Women's GC**: the women from the Group A and B standings with the same totals, ranked again
+- **Women's GC**: the women from the Group A and B standings, ranked again. Only stages that both groups have ridden count, so that every total is for the same stages. The page says which stages are left out. If all the women are in one group, every stage it has ridden counts
 - **Ties**: equal times share a position. All ranking uses `rank_by_time` in `src/processor/ranking.py`, and `_ranking.js` does the same in the browser when guests are hidden
 
 The site is labelled unofficial on every page. The official results are at `tdz.kwcc.uk`.
