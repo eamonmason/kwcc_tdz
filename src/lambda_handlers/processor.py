@@ -12,6 +12,7 @@ import boto3
 
 from src.config import get_tour_config
 from src.generator import WebsiteGenerator
+from src.json_types import JsonObject
 from src.models import RiderRegistry, StageResult
 from src.models.tour import STAGE_ORDER
 from src.persistence import load_rider_registry
@@ -91,7 +92,8 @@ def load_manual_results_from_s3(
     except ValueError as e:
         return [], [f"{key}: {e}"]
 
-    results, problems = [], []
+    results: list[StageResult] = []
+    problems: list[str] = []
     for number, entry in enumerate(entries, 1):
         try:
             results.append(parse_manual_result(entry, stage, registry))
@@ -244,7 +246,7 @@ def invalidate_cloudfront(distribution_id: str) -> str | None:
         return None
 
 
-def handler(event, context):  # noqa: ARG001
+def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
     """
     Lambda handler for processing results and generating website.
 

@@ -3,31 +3,16 @@
 import json
 import logging
 import os
+from datetime import UTC, datetime
 
-import boto3
-
+from src.aws_clients import get_s3_client as _get_s3_client
+from src.aws_clients import get_secretsmanager_client as _get_secretsmanager_client
 from src.fetcher.client import ZwiftPowerClient
 from src.fetcher.events import get_event_details
+from src.json_types import JsonObject
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
-
-# Lazy-loaded AWS clients (avoid import-time initialization for testability)
-_clients: dict = {}
-
-
-def _get_s3_client():
-    """Get or create S3 client."""
-    if "s3" not in _clients:
-        _clients["s3"] = boto3.client("s3")
-    return _clients["s3"]
-
-
-def _get_secretsmanager_client():
-    """Get or create Secrets Manager client."""
-    if "secretsmanager" not in _clients:
-        _clients["secretsmanager"] = boto3.client("secretsmanager")
-    return _clients["secretsmanager"]
 
 
 def get_zwiftpower_credentials() -> tuple[str, str]:
@@ -39,10 +24,10 @@ def get_zwiftpower_credentials() -> tuple[str, str]:
     response = _get_secretsmanager_client().get_secret_value(SecretId=secret_arn)
     secret = json.loads(response["SecretString"])
 
-    return secret.get("username", ""), secret.get("password", "")
+    return str(secret.get("username", "")), str(secret.get("password", ""))
 
 
-def handler(event, context):
+def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
     """
     Fetch full results for a single event and persist to S3.
 
@@ -105,7 +90,7 @@ def handler(event, context):
             "event_id": event_id,
             "event_name": event_name,
             "timestamp": timestamp,
-            "fetched_at": str(context.invoked_function_arn if context else "local"),
+            "fetched_at": datetime.now(UTC).isoformat(),
             "results": results,
         }
 

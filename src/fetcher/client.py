@@ -37,7 +37,7 @@ class ZwiftPowerClient:
         password: str | None = None,
         timeout: float = DEFAULT_TIMEOUT,
         results_cache: "EventResultsCache | None" = None,
-    ):
+    ) -> None:
         """
         Initialize ZwiftPower client.
 
@@ -74,7 +74,7 @@ class ZwiftPowerClient:
         )
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+    def __exit__(self, *_: object) -> None:
         """Context manager exit."""
         if self._client:
             self._client.close()
@@ -123,13 +123,12 @@ class ZwiftPowerClient:
                 return False
 
             # Get form action and fields
-            action = login_form.get("action", "")
-            form_data = {}
+            action = str(login_form.get("action") or "")
+            form_data: dict[str, str] = {}
             for inp in login_form.find_all("input"):
-                name = inp.get("name")
-                value = inp.get("value", "")
+                name = str(inp.get("name") or "")
                 if name:
-                    form_data[name] = value
+                    form_data[name] = str(inp.get("value") or "")
 
             # Fill in credentials
             if "username" in form_data:

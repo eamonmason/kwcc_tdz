@@ -5,8 +5,9 @@ import re
 
 import pytest
 
+from src.json_types import JsonObject
 from src.models.tour import TourConfig
-from tests.unit.conftest import table_rows, utc
+from tests.unit.conftest import Season, table_rows, utc
 
 RIDE = "Stage 1 - Tour De Zwift 2027"
 RIDE_2 = "Stage 2 - Tour De Zwift 2027"
@@ -16,7 +17,7 @@ STAGE_1_CLOSED = (2027, 1, 11, 20, 5)
 STAGE_2_CLOSED = (2027, 1, 18, 20, 5)
 
 
-def riders(**groups):
+def riders(**groups: str) -> JsonObject:
     """Build a rider list from name="B1", "B1 F" or "B1 F guest"."""
     listed = []
     for name, text in groups.items():
@@ -33,7 +34,7 @@ def riders(**groups):
     return {"riders": listed}
 
 
-def test_full_stage_1(season):
+def test_full_stage_1(season: Season) -> None:
     season.set_riders(
         riders(Ann="A1 F", Bo="A2", Cy="A3", Gus="A3 M guest", Di="B1 F", Ed="B4")
     )
@@ -114,7 +115,7 @@ def test_full_stage_1(season):
     assert "1:25:10" in home
 
 
-def test_open_stage_lists_riders_who_have_yet_to_ride(season):
+def test_open_stage_lists_riders_who_have_yet_to_ride(season: Season) -> None:
     season.set_riders(riders(X="A1", Y="A3"))
     season.zp.add("10", RIDE, TUESDAY, ("X", "B", 3000), ("Y", "B", 2900))
     season.run(*STAGE_1_CLOSED)
@@ -131,7 +132,7 @@ def test_open_stage_lists_riders_who_have_yet_to_ride(season):
     }
 
 
-def test_home_page_shows_position_changes(season):
+def test_home_page_shows_position_changes(season: Season) -> None:
     season.set_riders(riders(X="A3", Y="A3"))
     season.zp.add("10", RIDE, TUESDAY, ("X", "B", 3000), ("Y", "B", 3100))
     season.zp.add("11", RIDE, utc(2027, 1, 6, 19), ("X", "C", 1900), ("Y", "C", 1700))
@@ -145,7 +146,13 @@ def test_home_page_shows_position_changes(season):
 class TestRiderListChanges:
     """Results are stored with the group at the time. The list can then change."""
 
-    def _season(self, season, before, after, *second):
+    def _season(
+        self,
+        season: Season,
+        before: JsonObject,
+        after: JsonObject,
+        *second: tuple[str, str, int],
+    ) -> None:
         season.set_riders(before)
         season.zp.add("10", RIDE, TUESDAY, ("Pat", "B", 3000), ("Slow", "B", 4000))
         season.run(*STAGE_1_CLOSED)
@@ -153,7 +160,7 @@ class TestRiderListChanges:
         season.zp.add("11", RIDE_2, utc(2027, 1, 13, 19), *second)
         season.run(*STAGE_2_CLOSED)
 
-    def test_change_of_group(self, season):
+    def test_change_of_group(self, season: Season) -> None:
         self._season(
             season,
             riders(Pat="A3 F", Slow="A3"),
@@ -167,7 +174,9 @@ class TestRiderListChanges:
         assert "Pat" not in season.stage_table("1a", "group-a")
         assert season.stage_table("1a", "group-b") == {"Pat": ("1", "50:00", "-")}
 
-    def test_change_of_handicap_when_the_next_stage_is_missed(self, season):
+    def test_change_of_handicap_when_the_next_stage_is_missed(
+        self, season: Season
+    ) -> None:
         self._season(
             season,
             riders(Pat="B2", Slow="B4"),
@@ -177,7 +186,7 @@ class TestRiderListChanges:
         # 3000 + 3000 + 240
         assert season.gc_table("2", "group-b")["Pat"] == ("1", "1:44:00", "-")
 
-    def test_group_given_after_the_first_stage(self, season):
+    def test_group_given_after_the_first_stage(self, season: Season) -> None:
         self._season(
             season,
             riders(Pat="-", Slow="B4"),
@@ -186,7 +195,7 @@ class TestRiderListChanges:
         )
         assert season.gc_table("2", "group-b")["Pat"] == ("1", "1:40:00", "-")
 
-    def test_rider_taken_off_the_list(self, season):
+    def test_rider_taken_off_the_list(self, season: Season) -> None:
         self._season(
             season,
             riders(Pat="B4", Slow="B4"),
@@ -195,7 +204,7 @@ class TestRiderListChanges:
         )
         assert list(season.gc_table("2", "group-b")) == ["Slow"]
 
-    def test_change_while_the_stage_is_open(self, season):
+    def test_change_while_the_stage_is_open(self, season: Season) -> None:
         season.zp.add("10", RIDE, TUESDAY, ("Pat", "B", 3000))
         season.set_riders(riders(Pat="A3"))
         season.run(2027, 1, 5, 20, 5)
@@ -206,7 +215,9 @@ class TestRiderListChanges:
 
 
 class TestManualResults:
-    def _add(self, season, group, *entries, stage="1a"):
+    def _add(
+        self, season: Season, group: str, *entries: JsonObject, stage: str = "1a"
+    ) -> None:
         season.put(f"results/manual/tdz-2027/stage_{stage}_group_{group}.json", entries)
 
     @pytest.mark.parametrize(
@@ -214,7 +225,9 @@ class TestManualResults:
         [("group-a", "A3"), ("group-b", "B4")],
     )
     @pytest.mark.parametrize("file", ["A", "B", "uncategorized"])
-    def test_ranked_with_the_others(self, season, table, handicap, file):
+    def test_ranked_with_the_others(
+        self, season: Season, table: str, handicap: str, file: str
+    ) -> None:
         """The rider list decides the group, whichever file the result is in."""
         season.set_riders(riders(Pat=handicap, Lee=handicap))
         season.zp.add("10", RIDE, TUESDAY, ("Pat", "B", 3000))
@@ -226,7 +239,7 @@ class TestManualResults:
             "Pat": ("2", "50:00", "+1:40"),
         }
 
-    def test_replaces_the_automatic_result(self, season):
+    def test_replaces_the_automatic_result(self, season: Season) -> None:
         season.set_riders(riders(Pat="B3"))
         season.zp.add("10", RIDE, TUESDAY, ("Pat", "B", 3000))
         season.run(2027, 1, 5, 20, 5)
@@ -239,7 +252,9 @@ class TestManualResults:
         # 3100 + 240
         assert season.gc_table("1a", "group-b") == {"Pat": ("1", "55:40", "-")}
 
-    def test_unusable_entry_is_reported_but_the_site_is_updated(self, season):
+    def test_unusable_entry_is_reported_but_the_site_is_updated(
+        self, season: Season
+    ) -> None:
         season.set_riders(riders(Pat="B4", Lee="B4"))
         season.zp.add("10", RIDE, TUESDAY, ("Pat", "B", 3000))
         season.run(2027, 1, 5, 20, 5)
@@ -255,14 +270,16 @@ class TestManualResults:
 
 
 class TestStageTimes:
-    def test_stored_results_are_provisional_until_the_last_fetch(self, season):
+    def test_stored_results_are_provisional_until_the_last_fetch(
+        self, season: Season
+    ) -> None:
         season.set_riders(riders(Pat="B4"))
         season.zp.add("10", RIDE, TUESDAY, ("Pat", "B", 3000))
         season.run(*STAGE_1_CLOSED)
         (stored,) = season.get("results/tdz-2027/stage_1a_group_B.json")
         assert stored["is_provisional"] is True
 
-    def test_window_runs_from_monday_4pm_to_monday_4pm(self, season):
+    def test_window_runs_from_monday_4pm_to_monday_4pm(self, season: Season) -> None:
         names = ["Early", "First", "Last", "Late"]
         season.set_riders(riders(**dict.fromkeys(names, "B4")))
         starts = [
@@ -276,18 +293,18 @@ class TestStageTimes:
         season.run(2027, 1, 11, 20, 5)
         assert sorted(season.results("1a")) == ["First", "Last"]
 
-    def test_make_up_week_does_not_count(self, season):
+    def test_make_up_week_does_not_count(self, season: Season) -> None:
         season.set_riders(riders(Pat="B4"))
         name = "Stage 6 - Tour De Zwift 2027"
         season.zp.add("10", name, utc(2027, 2, 15, 17), ("Pat", "A", 3000))
         season.run(2027, 2, 15, 20, 5)
         assert season.results("6") == {}
 
-    def test_status_changes_at_the_right_time(self, season):
-        def status(*when):
+    def test_status_changes_at_the_right_time(self, season: Season) -> None:
+        def status(*when: int) -> tuple[bool, bool, bool]:
             season.run(*when)
             tour = TourConfig()
-            stage = tour.get_stage("6")
+            stage = tour.stages[-1]
             return stage.is_active, stage.is_complete, tour.is_final
 
         assert status(2027, 2, 8, 15, 59) == (False, False, False)
@@ -302,7 +319,7 @@ class TestStageTimes:
 
 
 class TestRemovedResults:
-    def test_disqualified_rider_is_removed(self, season):
+    def test_disqualified_rider_is_removed(self, season: Season) -> None:
         season.set_riders(riders(Pat="B4"))
         season.zp.add("10", RIDE, TUESDAY, ("Pat", "B", 3000), ("Other", "B", 3100))
         season.run(2027, 1, 5, 20, 5)
@@ -310,7 +327,7 @@ class TestRemovedResults:
         season.run(2027, 1, 5, 20, 20)
         assert season.results("1a") == {}
 
-    def test_failed_feed_does_not_remove_anyone(self, season):
+    def test_failed_feed_does_not_remove_anyone(self, season: Season) -> None:
         season.set_riders(riders(Pat="B4"))
         season.zp.add("10", RIDE, TUESDAY, ("Pat", "B", 3000))
         season.run(2027, 1, 5, 20, 5)
@@ -320,7 +337,7 @@ class TestRemovedResults:
             season.run(2027, 1, 5, 20, 20)
         assert season.results("1a") == {"Pat": (3000, 0)}
 
-    def test_empty_feed_does_not_remove_everyone(self, season):
+    def test_empty_feed_does_not_remove_everyone(self, season: Season) -> None:
         season.set_riders(riders(Pat="B4"))
         season.zp.add("10", RIDE, TUESDAY, ("Pat", "B", 3000))
         season.run(2027, 1, 5, 20, 5)
@@ -329,7 +346,7 @@ class TestRemovedResults:
         assert season.results("1a") == {"Pat": (3000, 0)}
 
 
-def test_statistics_count_one_event_in_two_stages(season):
+def test_statistics_count_one_event_in_two_stages(season: Season) -> None:
     season.set_riders(riders(P="B4", Q="B4", R="A3"))
     season.zp.add("10", RIDE, TUESDAY, ("P", "B", 3000), ("Q", "C", 1700))
     season.zp.add("11", RIDE, utc(2027, 1, 6, 19), ("R", "C", 1650), ("P", "C", 1800))
@@ -342,7 +359,9 @@ def test_statistics_count_one_event_in_two_stages(season):
         "total-events": "2",
         "stages-completed": "2",
     }
-    events = json.loads(re.search(r"const eventData = (.*);", page)[1])
+    data = re.search(r"const eventData = (.*);", page)
+    assert data
+    events = json.loads(data[1])
     found = {(e["stage"], e["day"], e["time_slot"], e["count"]) for e in events}
     assert found == {
         ("1a", "Tue", "19:00", 1),

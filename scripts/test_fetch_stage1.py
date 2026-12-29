@@ -6,11 +6,15 @@ import logging
 import os
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 import httpx
 from bs4 import BeautifulSoup
 from dotenv import load_dotenv
+
+if TYPE_CHECKING:
+    from src.json_types import JsonObject
 
 # Load environment variables
 load_dotenv()
@@ -27,7 +31,7 @@ PROJECT_ROOT = Path(__file__).parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
 
 
-def test_zwiftpower_oauth():
+def test_zwiftpower_oauth() -> bool:
     """Test ZwiftPower OAuth authentication and find TdZ events."""
     username = os.environ.get("ZWIFTPOWER_USERNAME")
     password = os.environ.get("ZWIFTPOWER_PASSWORD")
@@ -76,17 +80,16 @@ def test_zwiftpower_oauth():
             return False
 
         print("Found Zwift login form")
-        action = login_form.get("action", "")
+        action = str(login_form.get("action") or "")
         print(f"Form action: {action}")
 
         # Get form fields
-        form_data = {}
+        form_data: dict[str, str] = {}
         inputs = login_form.find_all("input")
         for inp in inputs:
-            name = inp.get("name")
-            value = inp.get("value", "")
+            name = str(inp.get("name") or "")
             if name:
-                form_data[name] = value
+                form_data[name] = str(inp.get("value") or "")
 
         # Fill in credentials
         if "username" in form_data or "email" in form_data:
@@ -153,7 +156,7 @@ def test_zwiftpower_oauth():
 
         # Look for event links in various formats
         all_links = soup.find_all("a", href=True)
-        zid_links = [a for a in all_links if "zid=" in a.get("href", "")]
+        zid_links = [a for a in all_links if "zid=" in str(a["href"])]
         print(f"Found {len(zid_links)} links with zid parameter")
 
         # The events page uses DataTables - check if there's data in script tags
@@ -189,7 +192,8 @@ def test_zwiftpower_oauth():
             ),
         ]
 
-        all_events = []
+        all_events: list[JsonObject] = []
+        tdz_events: list[JsonObject] = []
 
         for name, url in endpoints:
             print(f"\nTrying: {name}")
@@ -213,8 +217,8 @@ def test_zwiftpower_oauth():
                         break  # Use first successful endpoint
                     else:
                         print("  No 'data' key in response")
-            except json.JSONDecodeError:
-                print(f"  Not JSON: {api_response.text[:100]}")
+            except json.JSONDecodeError as e:
+                print(f"  Not JSON: {e.doc[:100]}")
             except Exception as e:
                 print(f"  Error: {e}")
 
@@ -344,7 +348,7 @@ def test_zwiftpower_oauth():
             print(f"Loaded {len(kwcc_ids)} KWCC rider IDs")
 
             # Search through all TdZ events for KWCC riders
-            kwcc_found = []
+            kwcc_found: list[JsonObject] = []
 
             # Get unique Cat.C TdZ events (Turf N Surf route = 763 based on ZP data)
             # We need to search all events that match Stage 1 pattern

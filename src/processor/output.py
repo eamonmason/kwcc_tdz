@@ -1,16 +1,17 @@
 """Output generation for stage results and GC standings."""
 
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
+from src.json_types import JsonObject
 from src.models.result import StageResult
 from src.models.standings import GCStandings, TourStandings
-from src.models.tour import TourConfig
+from src.models.tour import STAGE_ORDER, TourConfig
 
 
 def generate_stage_output(
-    stage_number: int,
+    stage_number: str,
     group_a_results: list[StageResult],
     group_b_results: list[StageResult],
     tour_config: TourConfig,
@@ -37,13 +38,13 @@ def generate_stage_output(
     output_data = {
         "stage_number": stage_number,
         "stage_name": stage.name if stage else f"Stage {stage_number}",
-        "route": stage.route if stage else "",
-        "distance_km": stage.distance_km if stage else 0,
-        "elevation_m": stage.elevation_m if stage else 0,
+        "route": stage.display_route if stage else "",
+        "distance_km": stage.display_distance_km if stage else 0,
+        "elevation_m": stage.display_elevation_m if stage else 0,
         "is_provisional": any(
             r.is_provisional for r in group_a_results + group_b_results
         ),
-        "last_updated": datetime.now().strftime("%Y-%m-%d %H:%M UTC"),
+        "last_updated": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
         "group_a": {
             "results": [r.model_dump(mode="json") for r in group_a_results],
             "total_riders": len(group_a_results),
@@ -89,7 +90,7 @@ def generate_gc_output(
             {
                 "number": s.number,
                 "name": s.name,
-                "route": s.route,
+                "route": s.display_route,
                 "is_complete": s.is_complete,
                 "is_active": s.is_active,
             }
@@ -106,7 +107,7 @@ def generate_gc_output(
     return output_file
 
 
-def _gc_standings_to_dict(standings: GCStandings) -> dict:
+def _gc_standings_to_dict(standings: GCStandings) -> JsonObject:
     """Convert GC standings to dictionary for JSON output."""
     return {
         "race_group": standings.race_group,
@@ -123,10 +124,7 @@ def _gc_standings_to_dict(standings: GCStandings) -> dict:
                 "gap": s.gap_display,
                 "gap_seconds": s.gap_to_leader,
                 "stages_completed": s.stages_completed,
-                "stage_times": {
-                    str(k): s.get_stage_time_display(k)
-                    for k in range(1, standings.total_stages + 1)
-                },
+                "stage_times": {k: s.get_stage_time_display(k) for k in STAGE_ORDER},
             }
             for s in standings.standings
         ],
@@ -134,7 +132,7 @@ def _gc_standings_to_dict(standings: GCStandings) -> dict:
 
 
 def generate_all_output(
-    stage_results: dict[int, tuple[list[StageResult], list[StageResult]]],
+    stage_results: dict[str, tuple[list[StageResult], list[StageResult]]],
     tour_standings: TourStandings,
     tour_config: TourConfig,
     output_dir: str | Path,

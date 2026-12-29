@@ -3,9 +3,15 @@
 import json
 import logging
 from datetime import UTC, date, datetime
+from typing import TYPE_CHECKING
 
 import boto3
 from botocore.exceptions import ClientError
+
+from src.json_types import JsonObject
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3 import S3Client
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +25,12 @@ class RawEventStore:
     ZwiftPower's API responses.
     """
 
-    def __init__(self, bucket: str, s3_client=None, tour_id: str | None = None):
+    def __init__(
+        self,
+        bucket: str,
+        s3_client: "S3Client | None" = None,
+        tour_id: str | None = None,
+    ) -> None:
         """
         Initialize the raw event store.
 
@@ -39,13 +50,13 @@ class RawEventStore:
         self._s3_client = s3_client
 
     @property
-    def s3_client(self):
+    def s3_client(self) -> "S3Client":
         """Lazy-load S3 client."""
         if self._s3_client is None:
             self._s3_client = boto3.client("s3")
         return self._s3_client
 
-    def load_events(self) -> dict[str, dict]:
+    def load_events(self) -> dict[str, JsonObject]:
         """
         Load all persisted events from S3, keyed by event_id.
 
@@ -70,9 +81,9 @@ class RawEventStore:
 
     def merge_events(
         self,
-        existing: dict[str, dict],
-        new_events: list[dict],
-    ) -> dict[str, dict]:
+        existing: dict[str, JsonObject],
+        new_events: list[JsonObject],
+    ) -> dict[str, JsonObject]:
         """
         Merge new discoveries with existing events, preserving all events.
 
@@ -122,7 +133,7 @@ class RawEventStore:
 
         return merged
 
-    def save_events(self, events: dict[str, dict]) -> None:
+    def save_events(self, events: dict[str, JsonObject]) -> None:
         """
         Save accumulated events to S3.
 
@@ -139,7 +150,7 @@ class RawEventStore:
 
     def get_stage_events(
         self,
-        events: dict[str, dict],
+        events: dict[str, JsonObject],
         stage_number: str,
         start_date: date,
         end_date: date,
@@ -216,7 +227,7 @@ class RawEventStore:
         )
         return result
 
-    def get_event_names(self, events: dict[str, dict]) -> dict[str, str]:
+    def get_event_names(self, events: dict[str, JsonObject]) -> dict[str, str]:
         """
         Extract event names from persisted events.
 

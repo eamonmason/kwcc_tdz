@@ -2,10 +2,13 @@
 
 import logging
 import time
+from collections.abc import Iterable
 from datetime import UTC, datetime
 
 from src.discovery.checkpoint import DiscoveryCheckpoint
 from src.fetcher.client import ZwiftPowerClient
+from src.json_types import JsonObject
+from src.models.tour import Stage
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +22,7 @@ DEFAULT_BATCH_DELAY = 1.5
 def get_rider_race_history(
     client: ZwiftPowerClient,
     rider_id: str,
-) -> list[dict]:
+) -> list[JsonObject]:
     """
     Fetch a rider's race history from ZwiftPower.
 
@@ -76,10 +79,10 @@ class BatchDiscoveryProcessor:
     def __init__(
         self,
         client: ZwiftPowerClient,
-        stages: list[dict],
+        stages: list[JsonObject],
         batch_size: int = DEFAULT_BATCH_SIZE,
         batch_delay: float = DEFAULT_BATCH_DELAY,
-    ):
+    ) -> None:
         """
         Initialize the batch processor.
 
@@ -96,7 +99,7 @@ class BatchDiscoveryProcessor:
 
     def process_rider(
         self,
-        rider: dict,
+        rider: JsonObject,
         checkpoint: DiscoveryCheckpoint,
     ) -> int:
         """
@@ -184,7 +187,7 @@ class BatchDiscoveryProcessor:
 
     def process_batch(
         self,
-        riders: list[dict],
+        riders: list[JsonObject],
         checkpoint: DiscoveryCheckpoint,
     ) -> tuple[int, int]:
         """
@@ -209,7 +212,7 @@ class BatchDiscoveryProcessor:
 
     def process_next_batch(
         self,
-        all_riders: list[dict],
+        all_riders: list[JsonObject],
         checkpoint: DiscoveryCheckpoint,
     ) -> tuple[bool, int, int]:
         """
@@ -247,7 +250,7 @@ class BatchDiscoveryProcessor:
         return more_remaining, riders_processed, events_discovered
 
 
-def build_stages_info(stages) -> list[dict]:
+def build_stages_info(stages: Iterable[Stage]) -> list[JsonObject]:
     """
     Build stage info dictionaries from tour stage objects.
 

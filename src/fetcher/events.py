@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime
 
 from src.fetcher.client import ZwiftPowerClient
 from src.fetcher.exceptions import ZwiftPowerEventNotFoundError
+from src.json_types import JsonObject
 
 logger = logging.getLogger(__name__)
 
@@ -14,7 +15,7 @@ def search_events_api(
     client: ZwiftPowerClient,
     search_term: str = "Tour de Zwift",
     days: int = 7,
-) -> list[dict]:
+) -> list[JsonObject]:
     """
     Search for events using ZwiftPower API.
 
@@ -78,7 +79,7 @@ def search_events_html(
     search_term: str = "Tour de Zwift",
     start_date: date | None = None,
     end_date: date | None = None,
-) -> list[dict]:
+) -> list[JsonObject]:
     """
     Search for events on ZwiftPower via HTML scraping.
 
@@ -98,15 +99,15 @@ def search_events_html(
 
     # Try multiple table selectors
     table_selectors = [
-        {"id": "events_list"},
-        {"id": "table_event_list"},
-        {"class_": "table-striped"},
-        {"class_": "events-table"},
+        "table#events_list",
+        "table#table_event_list",
+        "table.table-striped",
+        "table.events-table",
     ]
 
     event_table = None
     for selector in table_selectors:
-        event_table = soup.find("table", selector)
+        event_table = soup.select_one(selector)
         if event_table:
             logger.debug(f"Found table with selector: {selector}")
             break
@@ -136,7 +137,7 @@ def search_events_html(
             if not link:
                 continue
 
-            event_id = re.search(r"zid=(\d+)", link["href"])
+            event_id = re.search(r"zid=(\d+)", str(link["href"]))
             if not event_id:
                 continue
 
@@ -178,7 +179,7 @@ def search_events(
     search_term: str = "Tour de Zwift",
     start_date: date | None = None,
     end_date: date | None = None,
-) -> list[dict]:
+) -> list[JsonObject]:
     """
     Search for events on ZwiftPower.
 
@@ -206,7 +207,7 @@ def search_events(
 def search_recent_events_html(
     client: ZwiftPowerClient,
     search_term: str = "Tour de Zwift",
-) -> list[dict]:
+) -> list[JsonObject]:
     """
     Search ZwiftPower's recent events page.
 
@@ -240,7 +241,7 @@ def search_recent_events_html(
                 if search_term.lower() not in event_name.lower():
                     continue
 
-                href = link.get("href", "")
+                href = str(link.get("href") or "")
                 event_id_match = re.search(r"zid=(\d+)", href)
                 if not event_id_match:
                     continue
@@ -268,7 +269,7 @@ def search_recent_events_html(
 
 def find_tdz_race_events(
     client: ZwiftPowerClient,
-    stage_number: int,
+    stage_number: str,
     route_name: str,
     start: datetime,
     end: datetime,
@@ -278,7 +279,7 @@ def find_tdz_race_events(
 
     Args:
         client: ZwiftPower client
-        stage_number: Stage number (1-6)
+        stage_number: Stage number (e.g., '1a', '2')
         route_name: Expected route name
         start: When the stage opens
         end: When the stage closes. An event starting then is too late
@@ -301,7 +302,7 @@ def find_tdz_race_events_with_timestamps(
     route_name: str,
     start: datetime,
     end: datetime,
-    preloaded_events: list[dict] | None = None,
+    preloaded_events: list[JsonObject] | None = None,
     event_search_patterns: list[str] | None = None,
 ) -> list[tuple[str, datetime | None]]:
     """
@@ -487,7 +488,9 @@ def find_tdz_race_events_with_timestamps(
     return events_with_timestamps
 
 
-def _filter_to_window(events: list[dict], start: datetime, end: datetime) -> list[dict]:
+def _filter_to_window(
+    events: list[JsonObject], start: datetime, end: datetime
+) -> list[JsonObject]:
     """Drop events whose known start time is outside the stage.
 
     Events without a timestamp are kept, because their date is unknown.
@@ -503,7 +506,7 @@ def _filter_to_window(events: list[dict], start: datetime, end: datetime) -> lis
 def get_event_details(
     client: ZwiftPowerClient,
     event_id: str,
-) -> dict:
+) -> JsonObject:
     """
     Get detailed information about an event.
 

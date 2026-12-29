@@ -3,6 +3,7 @@
 from aws_cdk import (
     CfnOutput,
     Duration,
+    Environment,
     RemovalPolicy,
     Stack,
 )
@@ -35,9 +36,15 @@ class DataStack(Stack):
         domain_name: str | None = None,
         certificate_arn: str | None = None,
         existing_secret_arn: str | None = None,
-        **kwargs,
+        env: Environment | None = None,
+        cross_region_references: bool | None = None,
     ) -> None:
-        super().__init__(scope, construct_id, **kwargs)
+        super().__init__(
+            scope,
+            construct_id,
+            env=env,
+            cross_region_references=cross_region_references,
+        )
 
         # S3 bucket for raw data and processed results
         self.data_bucket = s3.Bucket(
@@ -97,19 +104,29 @@ class DataStack(Stack):
             self.website_bucket,
         )
 
-        # Configure distribution with custom domain if provided
-        distribution_props = {
-            "comment": f"KWCC Tour de Zwift 2026 ({environment})",
-            "default_behavior": cloudfront.BehaviorOptions(
+        # Use the custom domain only if there is a certificate for it
+        certificate = None
+        if domain_name and certificate_arn:
+            certificate = acm.Certificate.from_certificate_arn(
+                self,
+                "ImportedCertificate",
+                certificate_arn=certificate_arn,
+            )
+
+        self.distribution = cloudfront.Distribution(
+            self,
+            "WebsiteDistribution",
+            comment=f"KWCC Tour de Zwift 2026 ({environment})",
+            default_behavior=cloudfront.BehaviorOptions(
                 origin=s3_origin,
                 viewer_protocol_policy=cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
                 cache_policy=cloudfront.CachePolicy.CACHING_OPTIMIZED,
                 allowed_methods=cloudfront.AllowedMethods.ALLOW_GET_HEAD,
                 cached_methods=cloudfront.CachedMethods.CACHE_GET_HEAD,
             ),
-            "default_root_object": "index.html",
-            "price_class": cloudfront.PriceClass.PRICE_CLASS_100,
-            "error_responses": [
+            default_root_object="index.html",
+            price_class=cloudfront.PriceClass.PRICE_CLASS_100,
+            error_responses=[
                 cloudfront.ErrorResponse(
                     http_status=403,
                     response_http_status=200,
@@ -123,22 +140,8 @@ class DataStack(Stack):
                     ttl=Duration.seconds(10),
                 ),
             ],
-        }
-
-        # Add custom domain configuration if certificate is provided
-        if domain_name and certificate_arn:
-            certificate = acm.Certificate.from_certificate_arn(
-                self,
-                "ImportedCertificate",
-                certificate_arn=certificate_arn,
-            )
-            distribution_props["domain_names"] = [domain_name]
-            distribution_props["certificate"] = certificate
-
-        self.distribution = cloudfront.Distribution(
-            self,
-            "WebsiteDistribution",
-            **distribution_props,
+            domain_names=[domain_name] if domain_name and certificate else None,
+            certificate=certificate,
         )
 
         # Outputs

@@ -17,7 +17,7 @@ from src.models.rider import Rider, RiderRegistry
 class TestLoadRidersFromCSV:
     """Tests for CSV rider loading."""
 
-    def test_load_valid_csv(self):
+    def test_load_valid_csv(self) -> None:
         """Test loading valid CSV file."""
         csv_content = """Name,ZwiftPower ID,Handicap Group,ZP Racing Score
 Tom Kennett,997635,A1,750
@@ -40,7 +40,7 @@ Eamon Mason,1231961,A3,542"""
         finally:
             csv_path.unlink()
 
-    def test_skips_missing_required_fields(self):
+    def test_skips_missing_required_fields(self) -> None:
         """Test rows with missing required fields are skipped."""
         csv_content = """Name,ZwiftPower ID,Handicap Group,ZP Racing Score
 Tom Kennett,997635,A1,750
@@ -62,7 +62,7 @@ Eamon Mason,1231961,,542"""
         finally:
             csv_path.unlink()
 
-    def test_skips_invalid_handicap_groups(self):
+    def test_skips_invalid_handicap_groups(self) -> None:
         """Test rows with invalid handicap groups are skipped."""
         csv_content = """Name,ZwiftPower ID,Handicap Group,ZP Racing Score
 Tom Kennett,997635,A1,750
@@ -82,7 +82,7 @@ Another Invalid,654321,A5,600"""
         finally:
             csv_path.unlink()
 
-    def test_handles_tbc_racing_score(self):
+    def test_handles_tbc_racing_score(self) -> None:
         """Test TBC racing score is handled as None."""
         csv_content = """Name,ZwiftPower ID,Handicap Group,ZP Racing Score
 Tom Kennett,997635,A1,TBC"""
@@ -100,7 +100,7 @@ Tom Kennett,997635,A1,TBC"""
         finally:
             csv_path.unlink()
 
-    def test_handles_empty_racing_score(self):
+    def test_handles_empty_racing_score(self) -> None:
         """Test empty racing score is handled as None."""
         csv_content = """Name,ZwiftPower ID,Handicap Group,ZP Racing Score
 Tom Kennett,997635,A1,"""
@@ -118,12 +118,12 @@ Tom Kennett,997635,A1,"""
         finally:
             csv_path.unlink()
 
-    def test_file_not_found(self):
+    def test_file_not_found(self) -> None:
         """Test FileNotFoundError for non-existent file."""
         with pytest.raises(FileNotFoundError):
             load_riders_from_csv("/nonexistent/path.csv")
 
-    def test_case_insensitive_handicap_group(self):
+    def test_case_insensitive_handicap_group(self) -> None:
         """Test handicap group is uppercased."""
         csv_content = """Name,ZwiftPower ID,Handicap Group,ZP Racing Score
 Tom Kennett,997635,a1,750
@@ -143,7 +143,7 @@ Chris Jenkins,2456208,b3,742"""
         finally:
             csv_path.unlink()
 
-    def test_strips_whitespace(self):
+    def test_strips_whitespace(self) -> None:
         """Test whitespace is stripped from fields."""
         csv_content = """Name,ZwiftPower ID,Handicap Group,ZP Racing Score
   Tom Kennett  ,  997635  ,  A1  ,750"""
@@ -167,7 +167,7 @@ Chris Jenkins,2456208,b3,742"""
 class TestLoadRidersFromJSON:
     """Tests for JSON rider loading."""
 
-    def test_load_list_format(self):
+    def test_load_list_format(self) -> None:
         """Test loading JSON file with list format."""
         riders_data = [
             {
@@ -198,7 +198,7 @@ class TestLoadRidersFromJSON:
         finally:
             json_path.unlink()
 
-    def test_load_dict_format(self):
+    def test_load_dict_format(self) -> None:
         """Test loading JSON file with dict/riders key format."""
         data = {
             "riders": [
@@ -224,12 +224,12 @@ class TestLoadRidersFromJSON:
         finally:
             json_path.unlink()
 
-    def test_file_not_found(self):
+    def test_file_not_found(self) -> None:
         """Test FileNotFoundError for non-existent file."""
         with pytest.raises(FileNotFoundError):
             load_riders_from_json("/nonexistent/path.json")
 
-    def test_invalid_format(self):
+    def test_invalid_format(self) -> None:
         """Test ValueError for invalid JSON format."""
         # Just a string, not list or dict with riders
         with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
@@ -247,7 +247,7 @@ class TestLoadRidersFromJSON:
 class TestSaveRidersToJSON:
     """Tests for JSON rider saving."""
 
-    def test_save_creates_file(self):
+    def test_save_creates_file(self) -> None:
         """Test saving creates JSON file."""
         registry = RiderRegistry(
             riders=[
@@ -274,7 +274,7 @@ class TestSaveRidersToJSON:
             assert len(data["riders"]) == 1
             assert data["riders"][0]["name"] == "Tom Kennett"
 
-    def test_save_creates_parent_directories(self):
+    def test_save_creates_parent_directories(self) -> None:
         """Test saving creates parent directories if needed."""
         registry = RiderRegistry(riders=[])
 
@@ -285,7 +285,7 @@ class TestSaveRidersToJSON:
 
             assert json_path.exists()
 
-    def test_round_trip(self):
+    def test_round_trip(self) -> None:
         """Test save then load preserves data."""
         original = RiderRegistry(
             riders=[

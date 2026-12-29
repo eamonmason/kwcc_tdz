@@ -30,7 +30,7 @@ def run_command(cmd: list[str], capture: bool = False) -> str | None:
     return result.stdout.strip() if capture else None
 
 
-def upload_riders(bucket: str):
+def upload_riders(bucket: str) -> bool:
     """Convert CSV riders to JSON and upload to S3."""
     from src.config import get_tour_config, load_riders_from_csv
 
@@ -66,7 +66,7 @@ def upload_riders(bucket: str):
     return True
 
 
-def upload_event_ids(bucket: str, event_ids_file: Path):
+def upload_event_ids(bucket: str, event_ids_file: Path) -> bool:
     """Upload event IDs to S3."""
     from src.config import get_tour_config
 
@@ -87,7 +87,7 @@ def upload_event_ids(bucket: str, event_ids_file: Path):
         return False
 
 
-def configure_secret(secret_name: str, username: str, password: str):
+def configure_secret(secret_name: str, username: str, password: str) -> bool:
     """Configure ZwiftPower credentials in Secrets Manager."""
     # Uses boto3 directly rather than shelling out to the aws CLI: passing the
     # credentials as a subprocess argv would put them in cleartext in the
@@ -104,7 +104,7 @@ def configure_secret(secret_name: str, username: str, password: str):
     return True
 
 
-def trigger_lambda(function_name: str):
+def trigger_lambda(function_name: str) -> bool:
     """Manually trigger a Lambda function."""
     logger.info(f"Triggering Lambda: {function_name}")
     result = run_command(
@@ -149,7 +149,7 @@ def get_website_url() -> str | None:
     return result
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Set up AWS resources for KWCC TdZ")
     subparsers = parser.add_subparsers(dest="command", help="Command to run")
 

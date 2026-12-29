@@ -4,8 +4,11 @@ Creates a dedicated IAM role for GitHub Actions to deploy this application
 using OIDC federation (no long-lived credentials needed).
 """
 
+# CDK names some parameters differently in its classes and its interfaces, so ty
+# rejects valid arguments. The "ty: ignore" comments below are only for that.
 from aws_cdk import (
     CfnOutput,
+    Environment,
     Stack,
 )
 from aws_cdk import (
@@ -24,9 +27,15 @@ class GitHubActionsStack(Stack):
         github_org: str,
         github_repo: str,
         environment: str,
-        **kwargs,
+        env: Environment | None = None,
+        cross_region_references: bool | None = None,
     ) -> None:
-        super().__init__(scope, construct_id, **kwargs)
+        super().__init__(
+            scope,
+            construct_id,
+            env=env,
+            cross_region_references=cross_region_references,
+        )
 
         # Reference existing GitHub OIDC provider
         github_provider = iam.OpenIdConnectProvider.from_open_id_connect_provider_arn(
@@ -58,7 +67,7 @@ class GitHubActionsStack(Stack):
                     },
                 },
                 assume_role_action="sts:AssumeRoleWithWebIdentity",
-            ),
+            ),  # ty: ignore[invalid-argument-type]
             max_session_duration=None,  # Use default (1 hour)
         )
 

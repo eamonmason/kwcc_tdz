@@ -10,10 +10,13 @@ import json
 import logging
 import os
 from datetime import UTC, datetime
+from typing import Protocol
 
-import boto3
 from botocore.exceptions import ClientError
 
+from src.aws_clients import get_lambda_client as _get_lambda_client
+from src.aws_clients import get_s3_client as _get_s3_client
+from src.aws_clients import get_secretsmanager_client as _get_secretsmanager_client
 from src.config import get_tour_config
 from src.discovery.batch_processor import BatchDiscoveryProcessor, build_stages_info
 from src.discovery.checkpoint import CheckpointManager, DiscoveryCheckpoint
@@ -23,7 +26,8 @@ from src.discovery.results_fetcher import (
 )
 from src.fetcher import ZwiftPowerClient, fetch_stage_results
 from src.fetcher.events import find_tdz_race_events_with_timestamps
-from src.models import DEFAULT_PENALTY_CONFIG, RiderRegistry
+from src.json_types import JsonObject
+from src.models import DEFAULT_PENALTY_CONFIG, RiderRegistry, StageResult
 from src.persistence import RawEventStore
 from src.processor import process_stage_results
 
@@ -32,30 +36,6 @@ logger.setLevel(logging.INFO)
 
 # Minimum remaining time before stopping (1 minute buffer)
 MIN_REMAINING_TIME_MS = 60_000
-
-# Lazy-loaded AWS clients
-_clients: dict = {}
-
-
-def _get_s3_client():
-    """Get or create S3 client."""
-    if "s3" not in _clients:
-        _clients["s3"] = boto3.client("s3")
-    return _clients["s3"]
-
-
-def _get_lambda_client():
-    """Get or create Lambda client."""
-    if "lambda" not in _clients:
-        _clients["lambda"] = boto3.client("lambda")
-    return _clients["lambda"]
-
-
-def _get_secretsmanager_client():
-    """Get or create Secrets Manager client."""
-    if "secretsmanager" not in _clients:
-        _clients["secretsmanager"] = boto3.client("secretsmanager")
-    return _clients["secretsmanager"]
 
 
 def get_zwiftpower_credentials() -> tuple[str, str]:
@@ -67,7 +47,7 @@ def get_zwiftpower_credentials() -> tuple[str, str]:
     response = _get_secretsmanager_client().get_secret_value(SecretId=secret_arn)
     secret = json.loads(response["SecretString"])
 
-    return secret.get("username", ""), secret.get("password", "")
+    return str(secret.get("username", "")), str(secret.get("password", ""))
 
 
 def load_riders_from_s3(bucket: str, key: str) -> RiderRegistry:
@@ -83,14 +63,14 @@ def load_riders_from_s3(bucket: str, key: str) -> RiderRegistry:
         raise
 
 
-def invoke_processor_lambda():
+def invoke_processor_lambda() -> None:
     """Invoke the results processor Lambda to generate the website."""
     processor_arn = os.environ.get("PROCESSOR_LAMBDA_ARN", "")
     if not processor_arn:
         logger.warning(
             "PROCESSOR_LAMBDA_ARN not configured, skipping processor invocation"
         )
-        return None
+        return
 
     try:
         response = _get_lambda_client().invoke(
@@ -99,13 +79,21 @@ def invoke_processor_lambda():
             Payload=json.dumps({"source": "batch_discovery"}),
         )
         logger.info(f"Invoked processor Lambda, status: {response['StatusCode']}")
-        return response
     except Exception as e:
         logger.error(f"Failed to invoke processor Lambda: {e}")
-        return None
 
 
-def has_time_remaining(context, buffer_ms: int = MIN_REMAINING_TIME_MS) -> bool:
+class LambdaContext(Protocol):
+    """The part of the AWS Lambda context that is used here."""
+
+    def get_remaining_time_in_millis(self) -> int:
+        """Get the time left before the function is stopped."""
+        ...
+
+
+def has_time_remaining(
+    context: LambdaContext | None, buffer_ms: int = MIN_REMAINING_TIME_MS
+) -> bool:
     """Check if Lambda has enough remaining execution time."""
     if context is None:
         return True  # For local testing
@@ -117,9 +105,9 @@ def save_results_to_s3(
     bucket: str,
     stage: str,
     group: str,
-    results: list,
+    results: list[StageResult],
     tour_id: str,
-):
+) -> None:
     """Save stage results to S3."""
     key = f"results/{tour_id}/stage_{stage}_group_{group}.json"
     data = [r.model_dump(mode="json") for r in results]
@@ -138,7 +126,7 @@ def process_and_generate_website(
     bucket: str,
     checkpoint: DiscoveryCheckpoint,
     tour_id: str,
-) -> dict:
+) -> JsonObject:
     """
     Process all fetched results and generate the website.
 
@@ -340,7 +328,7 @@ def process_and_generate_website(
     }
 
 
-def handler(event, context):
+def handler(event: JsonObject, context: LambdaContext | None) -> JsonObject:
     """
     Batch discovery Lambda handler with S3 checkpointing.
 

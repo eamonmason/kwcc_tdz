@@ -5,8 +5,8 @@ from datetime import timedelta
 
 import pytest
 
-from src.models.tour import TourConfig
-from tests.unit.conftest import utc
+from src.models.tour import Stage, TourConfig
+from tests.unit.conftest import Season, utc
 
 # Event names are as listed on zwift.com in December 2026
 RIDE = "Stage 1 - Tour De Zwift 2027"
@@ -15,7 +15,7 @@ WOMENS_SHORT_RACE = "Stage 1 | Race (Short) | Tour de Zwift 2027 | Women"
 LONG_RACE = "Stage 1 | Race (Long) | Tour de Zwift 2027"
 
 
-def test_stages_match_the_published_schedule():
+def test_stages_match_the_published_schedule() -> None:
     stages = TourConfig().stages
     assert [
         (s.number, s.display_route, s.courses[0].option_letter, s.start_datetime)
@@ -31,7 +31,7 @@ def test_stages_match_the_published_schedule():
     ]
 
 
-def test_group_ride_letter_decides_the_stage(season):
+def test_group_ride_letter_decides_the_stage(season: Season) -> None:
     season.set_riders()
     season.zp.add("10", RIDE, utc(2027, 1, 5, 18), ("1", "B", 2700), ("2", "C", 1700))
     season.run(2027, 1, 5, 19, 5)
@@ -39,7 +39,7 @@ def test_group_ride_letter_decides_the_stage(season):
     assert season.results("1b") == {"Bob": (1700, 0)}
 
 
-def test_stage_1_races_do_not_count(season):
+def test_stage_1_races_do_not_count(season: Season) -> None:
     season.set_riders()
     start = utc(2027, 1, 5, 18, 30)
     season.zp.add("20", LONG_RACE, start, ("1", "B", 3500), ("2", "C", 3600))
@@ -52,7 +52,9 @@ def test_stage_1_races_do_not_count(season):
 
 
 @pytest.mark.parametrize("stage", TourConfig().stages, ids=lambda s: s.number)
-def test_only_monday_5pm_and_6pm_rides_are_penalised(season, stage):
+def test_only_monday_5pm_and_6pm_rides_are_penalised(
+    season: Season, stage: Stage
+) -> None:
     name = f"Stage {stage.number[0]} - Tour De Zwift 2027"
     letter = stage.courses[0].option_letter
     monday = stage.start_datetime
@@ -78,7 +80,7 @@ def test_only_monday_5pm_and_6pm_rides_are_penalised(season, stage):
     }
 
 
-def test_races_do_not_count_after_stage_1(season):
+def test_races_do_not_count_after_stage_1(season: Season) -> None:
     season.set_riders()
     season.zp.add(
         "30",
@@ -96,7 +98,7 @@ def test_races_do_not_count_after_stage_1(season):
     assert season.results("3") == {"Ann": (2200, 0)}
 
 
-def test_riders_added_late_are_scored_from_captured_events(season):
+def test_riders_added_late_are_scored_from_captured_events(season: Season) -> None:
     season.zp.add("10", RIDE, utc(2027, 1, 4, 19), ("1", "B", 2700))
     season.run(2027, 1, 5, 8, 5)
     assert season.results("1a") == {}
@@ -108,7 +110,7 @@ def test_riders_added_late_are_scored_from_captured_events(season):
     assert season.results("1a") == {"Ann": (2700, 0)}
 
 
-def test_last_event_is_captured_after_the_stage_closes(season):
+def test_last_event_is_captured_after_the_stage_closes(season: Season) -> None:
     season.set_riders()
     season.zp.add("10", RIDE, utc(2027, 1, 11, 15), ("1", "B", 2700))
     season.run(2027, 1, 11, 16, 20)
@@ -119,7 +121,7 @@ def test_last_event_is_captured_after_the_stage_closes(season):
     assert "PROVISIONAL" not in season.page("stage_1a.html").upper()
 
 
-def test_settled_events_are_not_fetched_again(season):
+def test_settled_events_are_not_fetched_again(season: Season) -> None:
     season.set_riders()
     season.zp.add("10", RIDE, utc(2027, 1, 5, 6), ("1", "B", 2700))
     season.run(2027, 1, 5, 19, 5)
@@ -129,7 +131,7 @@ def test_settled_events_are_not_fetched_again(season):
     assert season.results("1a") == {"Ann": (2700, 0)}
 
 
-def test_corrections_to_recent_events_are_picked_up(season):
+def test_corrections_to_recent_events_are_picked_up(season: Season) -> None:
     season.set_riders()
     start = utc(2027, 1, 5, 18)
     season.zp.add("10", RIDE, start, ("1", "B", 2700))
@@ -139,7 +141,7 @@ def test_corrections_to_recent_events_are_picked_up(season):
     assert season.results("1a") == {"Ann": (2690, 0)}
 
 
-def test_zwiftpower_outage_is_reported_and_keeps_results(season):
+def test_zwiftpower_outage_is_reported_and_keeps_results(season: Season) -> None:
     season.set_riders()
     season.zp.add("10", RIDE, utc(2027, 1, 5, 18), ("1", "B", 2700))
     season.run(2027, 1, 5, 19, 5)
@@ -149,7 +151,7 @@ def test_zwiftpower_outage_is_reported_and_keeps_results(season):
     assert season.results("1a") == {"Ann": (2700, 0)}
 
 
-def test_results_feed_failure_alone_is_reported(season):
+def test_results_feed_failure_alone_is_reported(season: Season) -> None:
     """The event list can work while every results feed is refused."""
     season.set_riders()
     season.zp.add("10", RIDE, utc(2027, 1, 5, 18), ("1", "B", 2700))
@@ -158,7 +160,7 @@ def test_results_feed_failure_alone_is_reported(season):
         season.run(2027, 1, 5, 19, 5)
 
 
-def test_website_before_the_tour_starts(season):
+def test_website_before_the_tour_starts(season: Season) -> None:
     season.run(2026, 12, 30, 9, 5)
     index = season.page("index.html")
     assert "Starts 4 January 2027" in index
@@ -167,7 +169,7 @@ def test_website_before_the_tour_starts(season):
     assert "Tour de Zwift 2026" not in index
 
 
-def test_check_only_reports_sign_in_without_changing_results(season):
+def test_check_only_reports_sign_in_without_changing_results(season: Season) -> None:
     season.zp.add("9", "Some other event", utc(2026, 12, 29, 18))
     body = json.loads(season.run(2026, 12, 30, 9, 5, check_only=True)["body"])
     assert body == {"signed_in": True, "events_with_results": 1}

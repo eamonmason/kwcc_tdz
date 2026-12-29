@@ -342,7 +342,6 @@ def _stage_2027(
     elevation_m: int,
     option_letter: str,
     opens: date,
-    **course_options,
 ) -> Stage:
     """Build a 2027 stage, open from 16:00 UTC on a Monday for one week."""
     zwift_stage = number[0]
@@ -362,7 +361,6 @@ def _stage_2027(
                     f"?search=tour+de+zwift+stage+{zwift_stage}"
                 ),
                 penalty_events=DEFAULT_COURSE_PENALTY_EVENTS,
-                **course_options,
             )
         ],
         start_datetime=start,

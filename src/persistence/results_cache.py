@@ -3,9 +3,15 @@
 import json
 import logging
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
 
 import boto3
 from botocore.exceptions import ClientError
+
+from src.json_types import JsonObject
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3 import S3Client
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +47,9 @@ class EventResultsCache:
     registry later is therefore picked up from events already captured.
     """
 
-    def __init__(self, bucket: str, tour_id: str, s3_client=None):
+    def __init__(
+        self, bucket: str, tour_id: str, s3_client: "S3Client | None" = None
+    ) -> None:
         """
         Initialize the cache.
 
@@ -56,13 +64,13 @@ class EventResultsCache:
         self._s3_client = s3_client
 
     @property
-    def s3_client(self):
+    def s3_client(self) -> "S3Client":
         """Lazy-load S3 client."""
         if self._s3_client is None:
             self._s3_client = boto3.client("s3")
         return self._s3_client
 
-    def _load(self, event_id: str) -> dict | None:
+    def _load(self, event_id: str) -> JsonObject | None:
         try:
             response = self.s3_client.get_object(
                 Bucket=self.bucket, Key=f"{self.prefix}/{event_id}.json"
@@ -73,7 +81,7 @@ class EventResultsCache:
                 return None
             raise
 
-    def get_current(self, event_id: str) -> list[dict] | None:
+    def get_current(self, event_id: str) -> list[JsonObject] | None:
         """Get stored results if there is no need to fetch them again."""
         stored = self._load(event_id)
         if stored is None:
@@ -85,12 +93,12 @@ class EventResultsCache:
         fresh = datetime.now(UTC) - fetched_at <= FRESH_PERIOD
         return stored["results"] if settled or fresh else None
 
-    def get_last_known(self, event_id: str) -> list[dict] | None:
+    def get_last_known(self, event_id: str) -> list[JsonObject] | None:
         """Get stored results however old, for when ZwiftPower is unavailable."""
         stored = self._load(event_id)
         return stored["results"] if stored else None
 
-    def save(self, event_id: str, results: list[dict]) -> None:
+    def save(self, event_id: str, results: list[JsonObject]) -> None:
         """Store an event's results."""
         self.s3_client.put_object(
             Bucket=self.bucket,

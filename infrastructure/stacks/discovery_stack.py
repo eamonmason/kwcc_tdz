@@ -1,8 +1,11 @@
 """Step Functions stack for distributed event discovery."""
 
+# CDK names some parameters differently in its classes and its interfaces, so ty
+# rejects valid arguments. The "ty: ignore" comments below are only for that.
 from aws_cdk import (
     CfnOutput,
     Duration,
+    Environment,
     RemovalPolicy,
     Stack,
 )
@@ -25,13 +28,19 @@ class DiscoveryStack(Stack):
         construct_id: str,
         *,
         data_bucket: s3.IBucket,
-        zwiftpower_secret: secretsmanager.ISecret,
-        processor_lambda: lambda_.IFunction,
+        zwiftpower_secret: secretsmanager.ISecret | secretsmanager.Secret,
+        processor_lambda: lambda_.Function,
         dependencies_layer: lambda_.ILayerVersion,
         env_name: str = "prod",
-        **kwargs,
+        env: Environment | None = None,
+        cross_region_references: bool | None = None,
     ) -> None:
-        super().__init__(scope, construct_id, **kwargs)
+        super().__init__(
+            scope,
+            construct_id,
+            env=env,
+            cross_region_references=cross_region_references,
+        )
 
         self._env_name = env_name
 
@@ -51,91 +60,74 @@ class DiscoveryStack(Stack):
             time_to_live_attribute="ttl",
         )
 
-        # Common Lambda configuration
-        common_lambda_props = {
-            "runtime": lambda_.Runtime.PYTHON_3_12,
-            "architecture": lambda_.Architecture.X86_64,
-            "layers": [dependencies_layer],
-            "log_retention": logs.RetentionDays.TWO_WEEKS,
-        }
-
         # 2. Load Config Lambda
-        self.load_config_lambda = lambda_.Function(
-            self,
+        self.load_config_lambda = self._create_function(
             "LoadConfigFunction",
-            function_name=f"kwcc-tdz-discovery-load-config-{env_name}",
-            handler="src.lambda_handlers.discovery.load_config.handler",
-            code=lambda_.Code.from_asset("../src"),
+            name="load-config",
+            module="load_config",
+            dependencies_layer=dependencies_layer,
             timeout=Duration.seconds(30),
             memory_size=256,
             environment={
                 "DATA_BUCKET": data_bucket.bucket_name,
                 "ZWIFTPOWER_SECRET_ARN": zwiftpower_secret.secret_arn,
             },
-            **common_lambda_props,
         )
         data_bucket.grant_read(self.load_config_lambda)
         zwiftpower_secret.grant_read(self.load_config_lambda)
 
         # 3. Discover Rider Events Lambda
-        self.discover_rider_lambda = lambda_.Function(
-            self,
+        self.discover_rider_lambda = self._create_function(
             "DiscoverRiderFunction",
-            function_name=f"kwcc-tdz-discovery-rider-events-{env_name}",
-            handler="src.lambda_handlers.discovery.discover_rider_events.handler",
-            code=lambda_.Code.from_asset("../src"),
+            name="rider-events",
+            module="discover_rider_events",
+            dependencies_layer=dependencies_layer,
             timeout=Duration.seconds(60),  # Per-rider timeout
             memory_size=256,
             environment={
                 "STAGING_TABLE": self.staging_table.table_name,
                 "ZWIFTPOWER_SECRET_ARN": zwiftpower_secret.secret_arn,
             },
-            **common_lambda_props,
         )
         self.staging_table.grant_write_data(self.discover_rider_lambda)
         zwiftpower_secret.grant_read(self.discover_rider_lambda)
 
         # 4. Aggregate Events Lambda
-        self.aggregate_lambda = lambda_.Function(
-            self,
+        self.aggregate_lambda = self._create_function(
             "AggregateEventsFunction",
-            function_name=f"kwcc-tdz-discovery-aggregate-{env_name}",
-            handler="src.lambda_handlers.discovery.aggregate_events.handler",
-            code=lambda_.Code.from_asset("../src"),
+            name="aggregate",
+            module="aggregate_events",
+            dependencies_layer=dependencies_layer,
             timeout=Duration.seconds(60),
             memory_size=256,
             environment={
                 "STAGING_TABLE": self.staging_table.table_name,
             },
-            **common_lambda_props,
         )
         self.staging_table.grant_read_data(self.aggregate_lambda)
 
         # 5. Fetch Event Results Lambda
-        self.fetch_event_lambda = lambda_.Function(
-            self,
+        self.fetch_event_lambda = self._create_function(
             "FetchEventFunction",
-            function_name=f"kwcc-tdz-discovery-fetch-event-{env_name}",
-            handler="src.lambda_handlers.discovery.fetch_event_results.handler",
-            code=lambda_.Code.from_asset("../src"),
+            name="fetch-event",
+            module="fetch_event_results",
+            dependencies_layer=dependencies_layer,
             timeout=Duration.seconds(120),  # Per-event timeout
             memory_size=512,
             environment={
                 "DATA_BUCKET": data_bucket.bucket_name,
                 "ZWIFTPOWER_SECRET_ARN": zwiftpower_secret.secret_arn,
             },
-            **common_lambda_props,
         )
         data_bucket.grant_read_write(self.fetch_event_lambda)
         zwiftpower_secret.grant_read(self.fetch_event_lambda)
 
         # 6. Merge and Process Lambda
-        self.merge_process_lambda = lambda_.Function(
-            self,
+        self.merge_process_lambda = self._create_function(
             "MergeProcessFunction",
-            function_name=f"kwcc-tdz-discovery-merge-process-{env_name}",
-            handler="src.lambda_handlers.discovery.merge_and_process.handler",
-            code=lambda_.Code.from_asset("../src"),
+            name="merge-process",
+            module="merge_and_process",
+            dependencies_layer=dependencies_layer,
             timeout=Duration.minutes(5),
             memory_size=512,
             environment={
@@ -143,7 +135,6 @@ class DiscoveryStack(Stack):
                 "ZWIFTPOWER_SECRET_ARN": zwiftpower_secret.secret_arn,
                 "PROCESSOR_LAMBDA_ARN": processor_lambda.function_arn,
             },
-            **common_lambda_props,
         )
         data_bucket.grant_read_write(self.merge_process_lambda)
         zwiftpower_secret.grant_read(self.merge_process_lambda)
@@ -167,6 +158,33 @@ class DiscoveryStack(Stack):
             description="ARN of the discovery pipeline state machine",
         )
 
+    def _create_function(
+        self,
+        construct_id: str,
+        *,
+        name: str,
+        module: str,
+        dependencies_layer: lambda_.ILayerVersion,
+        timeout: Duration,
+        memory_size: int,
+        environment: dict[str, str],
+    ) -> lambda_.Function:
+        """Create one of the pipeline's Lambda functions."""
+        return lambda_.Function(
+            self,
+            construct_id,
+            function_name=f"kwcc-tdz-discovery-{name}-{self._env_name}",
+            handler=f"src.lambda_handlers.discovery.{module}.handler",
+            code=lambda_.Code.from_asset("../src"),
+            timeout=timeout,
+            memory_size=memory_size,
+            environment=environment,
+            runtime=lambda_.Runtime.PYTHON_3_12,
+            architecture=lambda_.Architecture.X86_64,
+            layers=[dependencies_layer],
+            log_retention=logs.RetentionDays.TWO_WEEKS,
+        )
+
     def _create_state_machine(self) -> sfn.StateMachine:
         """Create the Step Function state machine."""
 
@@ -174,7 +192,7 @@ class DiscoveryStack(Stack):
         load_config_task = tasks.LambdaInvoke(
             self,
             "LoadConfig",
-            lambda_function=self.load_config_lambda,
+            lambda_function=self.load_config_lambda,  # ty: ignore[invalid-argument-type]
             output_path="$.Payload",
             result_path="$",
         )
@@ -183,7 +201,7 @@ class DiscoveryStack(Stack):
         discover_rider_task = tasks.LambdaInvoke(
             self,
             "DiscoverRiderEventsTask",
-            lambda_function=self.discover_rider_lambda,
+            lambda_function=self.discover_rider_lambda,  # ty: ignore[invalid-argument-type]
             output_path="$.Payload",
         )
 
@@ -212,7 +230,7 @@ class DiscoveryStack(Stack):
         aggregate_task = tasks.LambdaInvoke(
             self,
             "AggregateEvents",
-            lambda_function=self.aggregate_lambda,
+            lambda_function=self.aggregate_lambda,  # ty: ignore[invalid-argument-type]
             output_path="$.Payload",
         )
 
@@ -220,7 +238,7 @@ class DiscoveryStack(Stack):
         fetch_event_task = tasks.LambdaInvoke(
             self,
             "FetchEventResultsTask",
-            lambda_function=self.fetch_event_lambda,
+            lambda_function=self.fetch_event_lambda,  # ty: ignore[invalid-argument-type]
             output_path="$.Payload",
         )
 
@@ -245,7 +263,7 @@ class DiscoveryStack(Stack):
         merge_process_task = tasks.LambdaInvoke(
             self,
             "MergeAndProcess",
-            lambda_function=self.merge_process_lambda,
+            lambda_function=self.merge_process_lambda,  # ty: ignore[invalid-argument-type]
             output_path="$.Payload",
         )
 

@@ -25,7 +25,7 @@ class PenaltyConfig(BaseModel):
     """Configuration for event penalties."""
 
     # Week numbers (1-6) where penalties are disabled
-    penalty_free_weeks: list[int] = Field(
+    penalty_free_weeks: list[str] = Field(
         default_factory=list,
         description="Stage numbers where penalties don't apply",
     )
@@ -39,7 +39,7 @@ class PenaltyConfig(BaseModel):
     def get_penalty(
         self,
         event_datetime: datetime,
-        stage_number: int,
+        stage_number: str,
     ) -> int:
         """
         Get penalty in seconds for an event.

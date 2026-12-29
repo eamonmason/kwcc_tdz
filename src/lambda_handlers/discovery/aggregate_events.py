@@ -3,26 +3,20 @@
 import json
 import logging
 import os
+from typing import TYPE_CHECKING
 
-import boto3
-
+from src.aws_clients import get_dynamodb_resource as _get_dynamodb_resource
+from src.json_types import JsonObject
 from src.models.tour import TourConfig
+
+if TYPE_CHECKING:
+    from mypy_boto3_dynamodb.service_resource import Table
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
-# Lazy-loaded AWS clients (avoid import-time initialization for testability)
-_resources: dict = {}
 
-
-def _get_dynamodb_resource():
-    """Get or create DynamoDB resource."""
-    if "dynamodb" not in _resources:
-        _resources["dynamodb"] = boto3.resource("dynamodb")
-    return _resources["dynamodb"]
-
-
-def scan_all_items(table) -> list[dict]:
+def scan_all_items(table: "Table") -> list[JsonObject]:
     """
     Scan all items from DynamoDB table with pagination.
 
@@ -44,7 +38,7 @@ def scan_all_items(table) -> list[dict]:
     return items
 
 
-def handler(event, context):  # noqa: ARG001
+def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
     """
     Read all discovered events from staging and deduplicate.
 
@@ -93,7 +87,7 @@ def handler(event, context):  # noqa: ARG001
         logger.info(f"Scanned {len(all_items)} items from staging table")
 
         # Deduplicate by event_id
-        unique_events: dict[str, dict] = {}
+        unique_events: dict[str, JsonObject] = {}
         for item in all_items:
             event_id = item.get("event_id", "")
             if not event_id:

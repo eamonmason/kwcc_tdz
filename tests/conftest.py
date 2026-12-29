@@ -61,7 +61,7 @@ def sample_riders() -> list[Rider]:
 
 
 @pytest.fixture
-def rider_registry(sample_riders) -> RiderRegistry:
+def rider_registry(sample_riders: list[Rider]) -> RiderRegistry:
     """Create a rider registry with sample riders."""
     return RiderRegistry(riders=sample_riders)
 

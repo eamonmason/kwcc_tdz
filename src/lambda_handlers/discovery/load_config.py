@@ -4,31 +4,16 @@ import json
 import logging
 import os
 
-import boto3
 from botocore.exceptions import ClientError
 
+from src.aws_clients import get_s3_client as _get_s3_client
+from src.aws_clients import get_secretsmanager_client as _get_secretsmanager_client
 from src.config import get_tour_config
+from src.json_types import JsonObject
 from src.models import RiderRegistry
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
-
-# Lazy-loaded AWS clients (avoid import-time initialization for testability)
-_clients: dict = {}
-
-
-def _get_s3_client():
-    """Get or create S3 client."""
-    if "s3" not in _clients:
-        _clients["s3"] = boto3.client("s3")
-    return _clients["s3"]
-
-
-def _get_secretsmanager_client():
-    """Get or create Secrets Manager client."""
-    if "secretsmanager" not in _clients:
-        _clients["secretsmanager"] = boto3.client("secretsmanager")
-    return _clients["secretsmanager"]
 
 
 def load_riders_from_s3(bucket: str, key: str) -> RiderRegistry:
@@ -53,10 +38,10 @@ def get_zwiftpower_credentials() -> tuple[str, str]:
     response = _get_secretsmanager_client().get_secret_value(SecretId=secret_arn)
     secret = json.loads(response["SecretString"])
 
-    return secret.get("username", ""), secret.get("password", "")
+    return str(secret.get("username", "")), str(secret.get("password", ""))
 
 
-def handler(event, context):  # noqa: ARG001
+def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
     """
     Load configuration and prepare for distributed discovery.
 

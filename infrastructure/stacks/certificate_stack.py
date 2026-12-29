@@ -1,6 +1,6 @@
 """Certificate stack for CloudFront (must be in us-east-1)."""
 
-from aws_cdk import CfnOutput, Stack
+from aws_cdk import CfnOutput, Environment, Stack
 from aws_cdk import aws_certificatemanager as acm
 from constructs import Construct
 
@@ -13,9 +13,15 @@ class CertificateStack(Stack):
         scope: Construct,
         construct_id: str,
         domain_name: str,
-        **kwargs,
+        env: Environment | None = None,
+        cross_region_references: bool | None = None,
     ) -> None:
-        super().__init__(scope, construct_id, **kwargs)
+        super().__init__(
+            scope,
+            construct_id,
+            env=env,
+            cross_region_references=cross_region_references,
+        )
 
         # ACM Certificate for custom domain
         # This stack MUST be deployed in us-east-1 for CloudFront to use it

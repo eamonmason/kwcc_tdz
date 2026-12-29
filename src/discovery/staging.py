@@ -3,8 +3,14 @@
 import logging
 import time
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 import boto3
+
+from src.json_types import JsonObject
+
+if TYPE_CHECKING:
+    from mypy_boto3_dynamodb.service_resource import DynamoDBServiceResource, Table
 
 logger = logging.getLogger(__name__)
 
@@ -32,9 +38,9 @@ class DiscoveryStaging:
     def __init__(
         self,
         table_name: str,
-        dynamodb_resource=None,
+        dynamodb_resource: "DynamoDBServiceResource | None" = None,
         ttl_seconds: int = DEFAULT_TTL_SECONDS,
-    ):
+    ) -> None:
         """
         Initialize the staging manager.
 
@@ -48,18 +54,18 @@ class DiscoveryStaging:
         self._dynamodb = dynamodb_resource
 
     @property
-    def dynamodb(self):
+    def dynamodb(self) -> "DynamoDBServiceResource":
         """Lazy-load DynamoDB resource."""
         if self._dynamodb is None:
             self._dynamodb = boto3.resource("dynamodb")
         return self._dynamodb
 
     @property
-    def table(self):
+    def table(self) -> "Table":
         """Get the DynamoDB table."""
         return self.dynamodb.Table(self.table_name)
 
-    def write_events(self, events: list[dict]) -> int:
+    def write_events(self, events: list[JsonObject]) -> int:
         """
         Write discovered events to the staging table.
 
@@ -103,7 +109,7 @@ class DiscoveryStaging:
         logger.info(f"Wrote {len(events)} events to staging table {self.table_name}")
         return len(events)
 
-    def scan_all_events(self) -> list[dict]:
+    def scan_all_events(self) -> list[JsonObject]:
         """
         Scan all events from the staging table with pagination.
 
@@ -122,7 +128,7 @@ class DiscoveryStaging:
         logger.info(f"Scanned {len(items)} events from staging table {self.table_name}")
         return items
 
-    def get_unique_events(self) -> dict[str, dict]:
+    def get_unique_events(self) -> dict[str, JsonObject]:
         """
         Get deduplicated events from the staging table.
 
@@ -134,7 +140,7 @@ class DiscoveryStaging:
         """
         all_items = self.scan_all_events()
 
-        unique_events: dict[str, dict] = {}
+        unique_events: dict[str, JsonObject] = {}
         for item in all_items:
             event_id = item.get("event_id", "")
             if not event_id:

@@ -3,7 +3,6 @@
 import logging
 import re
 from datetime import datetime
-from typing import Any
 
 from src.fetcher.client import ZwiftPowerClient
 from src.models.result import RaceResult, parse_time
@@ -16,22 +15,25 @@ logger = logging.getLogger(__name__)
 MAX_RIDE_SECONDS = 24 * 60 * 60
 
 
-def _first(value: Any) -> Any:
+def _first(value: object) -> object:
     """Get the value from a feed field, which can be a list of [value, flag]."""
     if isinstance(value, list):
         return value[0] if value else None
     return value
 
 
-def _number(value: Any) -> float | None:
-    """Read an optional number, ignoring anything else."""
+def _number(value: object) -> float | None:
+    """Read a number, or return None if it is anything else."""
+    value = _first(value)
+    if not isinstance(value, (str, int, float)):
+        return None
     try:
-        return float(_first(value))
-    except (TypeError, ValueError):
+        return float(value)
+    except ValueError:
         return None
 
 
-def parse_feed_time(value: Any) -> int | None:
+def parse_feed_time(value: object) -> int | None:
     """
     Read a finish time from the feed, in whole seconds.
 
@@ -41,23 +43,27 @@ def parse_feed_time(value: Any) -> int | None:
         The time, or None if there is no valid finish time (such as a DNF)
     """
     value = _first(value)
-    try:
-        if isinstance(value, str) and ":" in value:
-            seconds = parse_time(value.split(".")[0])
-        else:
-            seconds = int(float(value))
-    except (TypeError, ValueError, OverflowError):
+    if isinstance(value, str) and ":" in value:
+        try:
+            seconds: float | None = parse_time(value.split(".")[0])
+        except ValueError:
+            return None
+    else:
+        seconds = _number(value)
+
+    # The first check is also false for "not a number"
+    if seconds is None or not seconds >= 1:
         return None
     if seconds > MAX_RIDE_SECONDS:
         logger.warning(f"Ignored a finish time that is too long: {value!r}")
         return None
-    return seconds if seconds > 0 else None
+    return int(seconds)
 
 
 def fetch_event_results(
     client: ZwiftPowerClient,
     event_id: str,
-    stage_number: int,
+    stage_number: str,
     rider_registry: RiderRegistry | None = None,
     event_timestamp: datetime | None = None,
     event_name: str | None = None,
@@ -111,7 +117,7 @@ def fetch_event_results(
 def _fetch_results_json(
     client: ZwiftPowerClient,
     event_id: str,
-    stage_number: int,
+    stage_number: str,
     event_timestamp: datetime | None = None,
     event_name: str | None = None,
 ) -> list[RaceResult]:
@@ -160,7 +166,7 @@ def _fetch_results_json(
                 result = RaceResult(
                     rider_id=rider_id,
                     rider_name=rider_name,
-                    stage_number=str(stage_number),
+                    stage_number=stage_number,
                     event_id=event_id,
                     event_name=event_name or "",
                     raw_time_seconds=raw_time,
@@ -187,7 +193,7 @@ def _fetch_results_json(
 def _fetch_results_html(
     client: ZwiftPowerClient,
     event_id: str,
-    stage_number: int,
+    stage_number: str,
     event_timestamp: datetime | None = None,
     event_name: str | None = None,
 ) -> list[RaceResult]:
@@ -224,7 +230,7 @@ def _fetch_results_html(
             if not rider_link:
                 continue
 
-            rider_id_match = re.search(r"z=(\d+)", rider_link["href"])
+            rider_id_match = re.search(r"z=(\d+)", str(rider_link["href"]))
             if not rider_id_match:
                 continue
 
@@ -257,7 +263,7 @@ def _fetch_results_html(
             result = RaceResult(
                 rider_id=rider_id,
                 rider_name=rider_name,
-                stage_number=str(stage_number),
+                stage_number=stage_number,
                 event_id=event_id,
                 event_name=event_name or "",
                 raw_time_seconds=raw_time,
@@ -329,7 +335,7 @@ def _filter_to_kwcc(
 def fetch_stage_results(
     client: ZwiftPowerClient,
     event_ids: list[str],
-    stage_number: int,
+    stage_number: str,
     rider_registry: RiderRegistry,
     event_timestamps: dict[str, datetime] | None = None,
     event_names: dict[str, str] | None = None,

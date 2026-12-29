@@ -9,6 +9,7 @@ KWCC Tour de Zwift Results System - A Python application that tracks cycling clu
 - **Language**: Python 3.12
 - **Package Manager**: uv (use `uv run` for all Python commands)
 - **Linting**: ruff
+- **Type checking**: ty
 - **Testing**: pytest
 - **Infrastructure**: AWS CDK (Python)
 - **CI/CD**: GitHub Actions with OIDC authentication
@@ -25,6 +26,9 @@ uv sync --extra dev --extra cdk  # Both
 uv run ruff check .          # Run linter
 uv run ruff check --fix .    # Auto-fix lint issues
 uv run ruff format .         # Format code
+
+# Type checking (needs both the dev and cdk extras)
+uv run ty check
 
 # Testing
 uv run pytest tests/unit/ -v # Run unit tests
@@ -228,12 +232,21 @@ When `event_ids.json` is empty or missing for a stage:
 
 Discovery is fully automated - no manual configuration required for new stages.
 
+## Type Hints
+
+- Every function needs type hints, including tests and scripts. ruff (`ANN`) checks that they are there and ty checks that they are right
+- Stage numbers are always text (`"1a"`, `"2"`), never integers
+- Use `JsonObject` from `src/json_types.py` for JSON from a feed or a file. Convert it to a model as early as possible
+- Get AWS clients from `src/aws_clients.py`
+- Fix a type error rather than ignoring it. The only `ty: ignore` comments are in `infrastructure/`, for a known fault in CDK's own types
+
 ## Pre-commit Hooks
 
-Hooks run automatically on commit (lint/format) and push (pytest):
+Hooks run automatically on commit (lint, format and types) and push (pytest):
 
 - ruff linting with auto-fix
 - ruff formatting
+- ty type checking
 - pytest unit tests (on push only)
 - Large file check, YAML validation, trailing whitespace
 
@@ -316,7 +329,7 @@ AWS_PROFILE=personal aws lambda invoke --region eu-west-1 \
 
 Workflow runs on push to `main` or `develop`:
 
-1. **Lint job**: ruff check and format (all branches)
+1. **Lint job**: ruff check and format, and ty (all branches)
 2. **Test job**: pytest with coverage (all branches)
 3. **Deploy-prod job**: CDK deploy to production (main branch only)
 4. **Deploy-ci job**: CDK deploy to CI environment (develop branch only)

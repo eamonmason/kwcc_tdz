@@ -43,7 +43,7 @@ def apply_registry(
 
 
 def parse_manual_result(
-    entry: dict[str, Any], stage: str, registry: RiderRegistry | None
+    entry: object, stage: str, registry: RiderRegistry | None
 ) -> StageResult:
     """
     Read a manual result entered by hand.

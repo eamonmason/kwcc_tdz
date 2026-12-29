@@ -2,10 +2,13 @@
 
 from collections.abc import Callable
 
-from pydantic import BaseModel
+from src.models.result import StageResult
+from src.models.standings import GCStanding
 
 
-def rank_by_time[T: BaseModel](items: list[T], time_of: Callable[[T], int]) -> list[T]:
+def rank_by_time[T: (StageResult, GCStanding)](
+    items: list[T], time_of: Callable[[T], int]
+) -> list[T]:
     """
     Sort by time, and set each item's position and gap to the leader.
 

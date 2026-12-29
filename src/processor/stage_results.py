@@ -1,7 +1,7 @@
 """Stage results processing and management."""
 
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from src.models.result import StageResult
@@ -13,7 +13,7 @@ from src.processor.gc_standings import build_tour_standings
 class StageResultsManager:
     """Manages stage results storage and retrieval."""
 
-    def __init__(self, data_dir: str | Path):
+    def __init__(self, data_dir: str | Path) -> None:
         """
         Initialize the results manager.
 
@@ -147,7 +147,7 @@ class StageResultsManager:
             current_stage = STAGE_ORDER[0]  # First stage
         is_stage_in_progress = False  # Default to false without tour_config
 
-        last_updated = datetime.now().strftime("%Y-%m-%d %H:%M UTC")
+        last_updated = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
 
         return build_tour_standings(
             group_a_results,

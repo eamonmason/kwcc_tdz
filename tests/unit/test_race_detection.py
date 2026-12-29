@@ -8,7 +8,7 @@ from src.models.tour import Course
 class TestRaceDetection:
     """Tests for Course.is_race_event()."""
 
-    def test_detects_race_with_space_before(self):
+    def test_detects_race_with_space_before(self) -> None:
         """Test detection of ' race' pattern."""
         course = Course(
             route="Test Route",
@@ -18,7 +18,7 @@ class TestRaceDetection:
 
         assert course.is_race_event("event1", "Tour de Zwift Stage 1 Race") is True
 
-    def test_detects_race_with_space_after(self):
+    def test_detects_race_with_space_after(self) -> None:
         """Test detection of 'race ' pattern."""
         course = Course(
             route="Test Route",
@@ -28,7 +28,7 @@ class TestRaceDetection:
 
         assert course.is_race_event("event1", "Race Event - Stage 1") is True
 
-    def test_detects_race_with_dash(self):
+    def test_detects_race_with_dash(self) -> None:
         """Test detection of '-race-' pattern."""
         course = Course(
             route="Test Route",
@@ -38,7 +38,7 @@ class TestRaceDetection:
 
         assert course.is_race_event("event1", "Stage 1 - Race - Tour de Zwift") is True
 
-    def test_detects_race_with_parentheses(self):
+    def test_detects_race_with_parentheses(self) -> None:
         """Test detection of '(race)' pattern."""
         course = Course(
             route="Test Route",
@@ -48,7 +48,7 @@ class TestRaceDetection:
 
         assert course.is_race_event("event1", "Tour de Zwift Stage 1 (Race)") is True
 
-    def test_detects_race_with_brackets(self):
+    def test_detects_race_with_brackets(self) -> None:
         """Test detection of '[race]' pattern."""
         course = Course(
             route="Test Route",
@@ -58,7 +58,7 @@ class TestRaceDetection:
 
         assert course.is_race_event("event1", "Tour de Zwift Stage 1 [Race]") is True
 
-    def test_does_not_detect_trace_as_race(self):
+    def test_does_not_detect_trace_as_race(self) -> None:
         """Test 'trace' in route name is not detected as race."""
         course = Course(
             route="Test Route",
@@ -69,7 +69,7 @@ class TestRaceDetection:
         # "Watopia Trace" should not be detected as a race
         assert course.is_race_event("event1", "Watopia Trace - Group Ride") is False
 
-    def test_detects_group_ride_as_not_race(self):
+    def test_detects_group_ride_as_not_race(self) -> None:
         """Test Group Ride is not detected as race."""
         course = Course(
             route="Test Route",
@@ -82,7 +82,7 @@ class TestRaceDetection:
             is False
         )
 
-    def test_case_insensitive_detection(self):
+    def test_case_insensitive_detection(self) -> None:
         """Test race detection is case insensitive."""
         course = Course(
             route="Test Route",
@@ -94,7 +94,7 @@ class TestRaceDetection:
         assert course.is_race_event("event1", "Tour de Zwift Stage 1 Race") is True
         assert course.is_race_event("event1", "Tour de Zwift Stage 1 race") is True
 
-    def test_uses_event_names_dict(self):
+    def test_uses_event_names_dict(self) -> None:
         """Test event name lookup from event_names dict."""
         course = Course(
             route="Test Route",
@@ -110,7 +110,7 @@ class TestRaceDetection:
         assert course.is_race_event("race123") is True
         assert course.is_race_event("ride456") is False
 
-    def test_provided_name_overrides_stored_name(self):
+    def test_provided_name_overrides_stored_name(self) -> None:
         """Test provided event_name overrides stored name."""
         course = Course(
             route="Test Route",
@@ -124,7 +124,7 @@ class TestRaceDetection:
         # Provided name should override
         assert course.is_race_event("event1", "Override Name - Group Ride") is False
 
-    def test_returns_false_for_missing_event_name(self):
+    def test_returns_false_for_missing_event_name(self) -> None:
         """Test returns False when event name is not available."""
         course = Course(
             route="Test Route",
@@ -139,7 +139,7 @@ class TestRaceDetection:
 class TestGetRacePenalty:
     """Tests for Course.get_race_penalty()."""
 
-    def test_returns_penalty_for_race_when_allowed(self):
+    def test_returns_penalty_for_race_when_allowed(self) -> None:
         """Test penalty is returned for race event when allowed."""
         course = Course(
             route="Test Route",
@@ -152,7 +152,7 @@ class TestGetRacePenalty:
         penalty = course.get_race_penalty("event1", "Tour de Zwift Stage 1 - Race")
         assert penalty == 60
 
-    def test_returns_zero_for_race_when_not_allowed(self):
+    def test_returns_zero_for_race_when_not_allowed(self) -> None:
         """Test zero penalty for race event when not allowed (will be excluded)."""
         course = Course(
             route="Test Route",
@@ -165,7 +165,7 @@ class TestGetRacePenalty:
         penalty = course.get_race_penalty("event1", "Tour de Zwift Stage 1 - Race")
         assert penalty == 0  # Will be excluded instead
 
-    def test_returns_zero_for_ride_event(self):
+    def test_returns_zero_for_ride_event(self) -> None:
         """Test no penalty for ride (non-race) event."""
         course = Course(
             route="Test Route",
@@ -180,7 +180,7 @@ class TestGetRacePenalty:
         )
         assert penalty == 0
 
-    def test_custom_penalty_amount(self):
+    def test_custom_penalty_amount(self) -> None:
         """Test custom penalty amount is used."""
         course = Course(
             route="Test Route",
@@ -197,7 +197,7 @@ class TestGetRacePenalty:
 class TestShouldExcludeResult:
     """Tests for Course.should_exclude_result()."""
 
-    def test_excludes_race_when_not_allowed(self):
+    def test_excludes_race_when_not_allowed(self) -> None:
         """Test race results are excluded when races not allowed."""
         course = Course(
             route="Test Route",
@@ -211,7 +211,7 @@ class TestShouldExcludeResult:
         )
         assert should_exclude is True
 
-    def test_does_not_exclude_race_when_allowed(self):
+    def test_does_not_exclude_race_when_allowed(self) -> None:
         """Test race results are not excluded when races allowed."""
         course = Course(
             route="Test Route",
@@ -225,7 +225,7 @@ class TestShouldExcludeResult:
         )
         assert should_exclude is False
 
-    def test_does_not_exclude_ride_event(self):
+    def test_does_not_exclude_ride_event(self) -> None:
         """Test ride events are never excluded."""
         course = Course(
             route="Test Route",
@@ -243,7 +243,7 @@ class TestShouldExcludeResult:
 class TestStageRaceMethods:
     """Tests for Stage-level race detection methods."""
 
-    def test_stage_delegates_to_course(self):
+    def test_stage_delegates_to_course(self) -> None:
         """Test Stage methods delegate to appropriate Course."""
         from src.models.tour import Stage
 
@@ -273,7 +273,7 @@ class TestStageRaceMethods:
         should_exclude = stage.should_exclude_result("event1")
         assert should_exclude is False
 
-    def test_stage_falls_back_to_primary_course(self):
+    def test_stage_falls_back_to_primary_course(self) -> None:
         """Test Stage falls back to primary course for unknown events."""
         from src.models.tour import Stage
 
@@ -297,7 +297,7 @@ class TestStageRaceMethods:
         should_exclude = stage.should_exclude_result("unknown_event", "Stage 2 - Race")
         assert should_exclude is True
 
-    def test_stage_with_multiple_courses(self):
+    def test_stage_with_multiple_courses(self) -> None:
         """Test Stage with multiple courses selects correct one."""
         from src.models.tour import Stage
 

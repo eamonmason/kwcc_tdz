@@ -2,16 +2,21 @@
 
 import json
 import logging
-from typing import Any
+from typing import TYPE_CHECKING
 
 from botocore.exceptions import ClientError
 
 from src.models.rider import RiderRegistry
 
+if TYPE_CHECKING:
+    from mypy_boto3_s3 import S3Client
+
 logger = logging.getLogger(__name__)
 
 
-def load_rider_registry(s3_client: Any, bucket: str, key: str) -> RiderRegistry | None:
+def load_rider_registry(
+    s3_client: "S3Client", bucket: str, key: str
+) -> RiderRegistry | None:
     """Load the rider list, or return None if there is no file or no riders."""
     try:
         response = s3_client.get_object(Bucket=bucket, Key=key)

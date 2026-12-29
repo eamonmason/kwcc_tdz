@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.config import get_tour_config
 from src.fetcher.client import ZwiftPowerClient
+from src.json_types import JsonObject
 from src.persistence.raw_events import RawEventStore
 
 logging.basicConfig(
@@ -38,7 +39,7 @@ ZWIFTPOWER_USERNAME = os.environ.get("ZWIFTPOWER_USERNAME", "")
 ZWIFTPOWER_PASSWORD = os.environ.get("ZWIFTPOWER_PASSWORD", "")
 
 
-def get_rider_race_history(client: ZwiftPowerClient, rider_id: str) -> list[dict]:
+def get_rider_race_history(client: ZwiftPowerClient, rider_id: str) -> list[JsonObject]:
     """
     Fetch a rider's race history from ZwiftPower.
 
@@ -71,7 +72,7 @@ def get_rider_race_history(client: ZwiftPowerClient, rider_id: str) -> list[dict
     return []
 
 
-def extract_tdz_events(race_history: list[dict]) -> list[dict]:
+def extract_tdz_events(race_history: list[JsonObject]) -> list[JsonObject]:
     """
     Extract Tour de Zwift events from race history.
 
@@ -139,7 +140,7 @@ def extract_tdz_events(race_history: list[dict]) -> list[dict]:
     return tdz_events
 
 
-def main():
+def main() -> None:
     """Main function to backfill events from rider history."""
     logger.info(f"Backfilling events from rider history to {DATA_BUCKET}")
 

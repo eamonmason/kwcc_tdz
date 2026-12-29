@@ -15,7 +15,8 @@ from src.fetcher.events import (
     search_events_api,
 )
 from src.fetcher.exceptions import ZwiftPowerEventNotFoundError
-from src.models import DEFAULT_PENALTY_CONFIG, RiderRegistry
+from src.json_types import JsonObject
+from src.models import DEFAULT_PENALTY_CONFIG, RiderRegistry, StageResult
 from src.models.penalty import as_utc
 from src.models.tour import Stage, TourConfig
 from src.persistence import EventResultsCache, RawEventStore, load_rider_registry
@@ -46,10 +47,10 @@ def get_zwiftpower_credentials() -> tuple[str, str]:
     response = secretsmanager_client.get_secret_value(SecretId=secret_arn)
     secret = json.loads(response["SecretString"])
 
-    return secret.get("username", ""), secret.get("password", "")
+    return str(secret.get("username", "")), str(secret.get("password", ""))
 
 
-def load_event_ids_from_s3(bucket: str, key: str):
+def load_event_ids_from_s3(bucket: str, key: str) -> dict[str, list[str]]:
     """Load manually configured event IDs for a tour from S3."""
     try:
         response = s3_client.get_object(Bucket=bucket, Key=key)
@@ -61,7 +62,7 @@ def load_event_ids_from_s3(bucket: str, key: str):
         return {}
 
 
-def load_event_timestamps_from_s3(bucket: str, key: str):
+def load_event_timestamps_from_s3(bucket: str, key: str) -> dict[str, datetime]:
     """Load event timestamps from S3 for penalty calculation."""
     try:
         response = s3_client.get_object(Bucket=bucket, Key=key)
@@ -77,9 +78,9 @@ def save_results_to_s3(
     bucket: str,
     stage: str,
     group: str,
-    results: list,
+    results: list[StageResult],
     tour_id: str,
-):
+) -> None:
     """Save stage results to S3."""
     key = f"results/{tour_id}/stage_{stage}_group_{group}.json"
     data = [r.model_dump(mode="json") for r in results]
@@ -94,14 +95,14 @@ def save_results_to_s3(
     logger.info(f"Saved {len(results)} results to s3://{bucket}/{key}")
 
 
-def invoke_processor_lambda():
+def invoke_processor_lambda() -> None:
     """Invoke the results processor Lambda to generate the website."""
     processor_arn = os.environ.get("PROCESSOR_LAMBDA_ARN", "")
     if not processor_arn:
         logger.warning(
             "PROCESSOR_LAMBDA_ARN not configured, skipping processor invocation"
         )
-        return None
+        return
 
     try:
         response = lambda_client.invoke(
@@ -110,7 +111,6 @@ def invoke_processor_lambda():
             Payload=json.dumps({"source": "data_fetcher"}),
         )
         logger.info(f"Invoked processor Lambda, status: {response['StatusCode']}")
-        return response
     except Exception as e:
         logger.error(f"Failed to invoke processor Lambda: {e}")
         raise
@@ -120,7 +120,7 @@ def find_stage_event_ids(
     client: ZwiftPowerClient,
     stage: Stage,
     event_ids: dict[str, list[str]],
-    all_events: dict[str, dict],
+    all_events: dict[str, JsonObject],
 ) -> list[str]:
     """Get the events for a stage: the configured ones, or else discovered ones."""
     # Stages such as 1a and 1b can share one list, under "1"
@@ -173,7 +173,7 @@ def process_single_stage(
     event_ids: dict[str, list[str]],
     event_timestamps: dict[str, datetime],
     event_names: dict[str, str],
-    all_events: dict[str, dict],
+    all_events: dict[str, JsonObject],
     rider_registry: RiderRegistry,
 ) -> int:
     """
@@ -268,7 +268,7 @@ def select_stages(tour_config: TourConfig, override: str | int | None) -> list[S
     return [stage]
 
 
-def handler(event, context):  # noqa: ARG001
+def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
     """
     Lambda handler for fetching ZwiftPower results.
 

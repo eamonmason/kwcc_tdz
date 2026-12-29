@@ -153,13 +153,17 @@ The system can operate in two modes:
 
 ```bash
 # Install dependencies
-uv sync
+uv sync --extra dev
 
 # Run tests
 uv run pytest
 
 # Run linting
 uv run ruff check .
+
+# Check types
+uv sync --extra dev --extra cdk
+uv run ty check
 ```
 
 ### Project Structure

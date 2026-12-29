@@ -2,9 +2,11 @@
 
 import shutil
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from src.json_types import JsonObject
 from src.models.penalty import as_utc
 from src.models.result import StageResult
 from src.models.standings import GCStandings, TourStandings
@@ -14,6 +16,9 @@ from src.processor.gc_standings import (
     calculate_women_gc_standings,
 )
 from src.processor.ranking import rank_by_time
+
+if TYPE_CHECKING:
+    from datetime import datetime
 
 
 def create_jinja_env(template_dir: str | Path | None = None) -> Environment:
@@ -78,7 +83,7 @@ class WebsiteGenerator:
         available_years: list[int] | None = None,
         url_prefix: str = "",
         is_mock_data: bool = False,
-    ):
+    ) -> None:
         """
         Initialize website generator.
 
@@ -108,7 +113,7 @@ class WebsiteGenerator:
         self.url_prefix = url_prefix
         self.is_mock_data = is_mock_data
 
-    def _get_base_context(self) -> dict:
+    def _get_base_context(self) -> JsonObject:
         """Get base context for all templates."""
         return {
             "tour_name": self.tour_name,
@@ -119,7 +124,7 @@ class WebsiteGenerator:
             "total_stages": TOTAL_STAGES,
         }
 
-    def _render_template(self, template_name: str, context: dict) -> str:
+    def _render_template(self, template_name: str, context: JsonObject) -> str:
         """Render a template with context (includes base context)."""
         template = self.env.get_template(template_name)
         # Merge base context with provided context
@@ -149,7 +154,7 @@ class WebsiteGenerator:
         self,
         tour_standings: TourStandings,
         tour_config: TourConfig,
-        women_gc=None,
+        women_gc: GCStandings | None = None,
         stage_results: dict[
             str, tuple[list[StageResult], list[StageResult], list[StageResult]]
         ]
@@ -187,23 +192,28 @@ class WebsiteGenerator:
                 {num: group_a for num, (group_a, _, _) in stage_results.items()},
                 {num: group_b for num, (_, group_b, _) in stage_results.items()},
             )
-            options = {
-                "closed_stages": tour_standings.closed_stages,
-                "target_stage": prev_stage_num,
-                "include_guests": True,
-            }
+            closed = tour_standings.closed_stages
             position_changes_a, position_changes_b, position_changes_women = (
                 _previous_positions(previous, current)
                 for previous, current in (
                     (
-                        calculate_gc_standings(results[0], "A", **options),
+                        calculate_gc_standings(
+                            results[0], "A", closed, prev_stage_num, include_guests=True
+                        ),
                         tour_standings.group_a,
                     ),
                     (
-                        calculate_gc_standings(results[1], "B", **options),
+                        calculate_gc_standings(
+                            results[1], "B", closed, prev_stage_num, include_guests=True
+                        ),
                         tour_standings.group_b,
                     ),
-                    (calculate_women_gc_standings(*results, **options), women_gc),
+                    (
+                        calculate_women_gc_standings(
+                            *results, closed, prev_stage_num, include_guests=True
+                        ),
+                        women_gc,
+                    ),
                 )
             )
 
@@ -326,17 +336,20 @@ class WebsiteGenerator:
             Path to generated file
         """
         # Count riders in each event. One event can hold more than one stage
-        events: dict[tuple[str, str], list[StageResult]] = {}
+        events: dict[tuple[str, str], tuple[datetime, list[StageResult]]] = {}
         all_results: list[StageResult] = []
         for stage_num, groups in stage_results.items():
             for result in (r for group in groups for r in group):
                 all_results.append(result)
                 if result.event_id and result.timestamp:
-                    events.setdefault((stage_num, result.event_id), []).append(result)
+                    start = as_utc(result.timestamp)
+                    _, riders = events.setdefault(
+                        (stage_num, result.event_id), (start, [])
+                    )
+                    riders.append(result)
 
-        event_data = []
-        for (stage_num, event_id), results in events.items():
-            start = as_utc(results[0].timestamp)
+        event_data: list[JsonObject] = []
+        for (stage_num, event_id), (start, results) in events.items():
             event_data.append(
                 {
                     "event_id": event_id,

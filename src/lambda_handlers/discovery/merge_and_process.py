@@ -5,42 +5,21 @@ import logging
 import os
 from datetime import UTC, datetime
 
-import boto3
 from botocore.exceptions import ClientError
 
+from src.aws_clients import get_lambda_client as _get_lambda_client
+from src.aws_clients import get_s3_client as _get_s3_client
+from src.aws_clients import get_secretsmanager_client as _get_secretsmanager_client
 from src.config import get_tour_config
 from src.fetcher import ZwiftPowerClient, fetch_stage_results
 from src.fetcher.events import find_tdz_race_events_with_timestamps
-from src.models import DEFAULT_PENALTY_CONFIG, RiderRegistry
+from src.json_types import JsonObject
+from src.models import DEFAULT_PENALTY_CONFIG, RiderRegistry, StageResult
 from src.persistence import RawEventStore
 from src.processor import process_stage_results
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
-
-# Lazy-loaded AWS clients (avoid import-time initialization for testability)
-_clients: dict = {}
-
-
-def _get_s3_client():
-    """Get or create S3 client."""
-    if "s3" not in _clients:
-        _clients["s3"] = boto3.client("s3")
-    return _clients["s3"]
-
-
-def _get_lambda_client():
-    """Get or create Lambda client."""
-    if "lambda" not in _clients:
-        _clients["lambda"] = boto3.client("lambda")
-    return _clients["lambda"]
-
-
-def _get_secretsmanager_client():
-    """Get or create Secrets Manager client."""
-    if "secretsmanager" not in _clients:
-        _clients["secretsmanager"] = boto3.client("secretsmanager")
-    return _clients["secretsmanager"]
 
 
 def get_zwiftpower_credentials() -> tuple[str, str]:
@@ -52,7 +31,7 @@ def get_zwiftpower_credentials() -> tuple[str, str]:
     response = _get_secretsmanager_client().get_secret_value(SecretId=secret_arn)
     secret = json.loads(response["SecretString"])
 
-    return secret.get("username", ""), secret.get("password", "")
+    return str(secret.get("username", "")), str(secret.get("password", ""))
 
 
 def load_riders_from_s3(bucket: str, key: str) -> RiderRegistry:
@@ -72,9 +51,9 @@ def save_results_to_s3(
     bucket: str,
     stage: str,
     group: str,
-    results: list,
+    results: list[StageResult],
     tour_id: str,
-):
+) -> None:
     """Save stage results to S3."""
     key = f"results/{tour_id}/stage_{stage}_group_{group}.json"
     data = [r.model_dump(mode="json") for r in results]
@@ -89,14 +68,14 @@ def save_results_to_s3(
     logger.info(f"Saved {len(results)} results to s3://{bucket}/{key}")
 
 
-def invoke_processor_lambda():
+def invoke_processor_lambda() -> None:
     """Invoke the results processor Lambda to generate the website."""
     processor_arn = os.environ.get("PROCESSOR_LAMBDA_ARN", "")
     if not processor_arn:
         logger.warning(
             "PROCESSOR_LAMBDA_ARN not configured, skipping processor invocation"
         )
-        return None
+        return
 
     try:
         response = _get_lambda_client().invoke(
@@ -105,13 +84,11 @@ def invoke_processor_lambda():
             Payload=json.dumps({"source": "discovery_pipeline"}),
         )
         logger.info(f"Invoked processor Lambda, status: {response['StatusCode']}")
-        return response
     except Exception as e:
         logger.error(f"Failed to invoke processor Lambda: {e}")
-        return None
 
 
-def handler(event, context):  # noqa: ARG001
+def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
     """
     Merge events to persistent store and process results.
 

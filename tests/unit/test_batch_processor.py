@@ -15,7 +15,7 @@ from src.discovery.checkpoint import DiscoveryCheckpoint
 class TestIsInStageRange:
     """Tests for is_in_stage_range function."""
 
-    def test_returns_false_for_zero_timestamp(self):
+    def test_returns_false_for_zero_timestamp(self) -> None:
         """Test that zero timestamp returns False."""
         result = is_in_stage_range(
             0,
@@ -24,7 +24,7 @@ class TestIsInStageRange:
         )
         assert result is False
 
-    def test_returns_true_for_timestamp_in_range(self):
+    def test_returns_true_for_timestamp_in_range(self) -> None:
         """Test that timestamp within range returns True."""
         # Jan 15, 2026 12:00 UTC
         timestamp = int(datetime(2026, 1, 15, 12, 0, 0, tzinfo=UTC).timestamp())
@@ -36,7 +36,7 @@ class TestIsInStageRange:
         )
         assert result is True
 
-    def test_returns_false_for_timestamp_before_range(self):
+    def test_returns_false_for_timestamp_before_range(self) -> None:
         """Test that timestamp before range returns False."""
         # Jan 10, 2026
         timestamp = int(datetime(2026, 1, 10, 12, 0, 0, tzinfo=UTC).timestamp())
@@ -48,7 +48,7 @@ class TestIsInStageRange:
         )
         assert result is False
 
-    def test_returns_false_for_timestamp_after_range(self):
+    def test_returns_false_for_timestamp_after_range(self) -> None:
         """Test that timestamp after range returns False."""
         # Jan 25, 2026
         timestamp = int(datetime(2026, 1, 25, 12, 0, 0, tzinfo=UTC).timestamp())
@@ -60,7 +60,7 @@ class TestIsInStageRange:
         )
         assert result is False
 
-    def test_returns_true_for_timestamp_at_start_boundary(self):
+    def test_returns_true_for_timestamp_at_start_boundary(self) -> None:
         """Test that timestamp at start boundary returns True."""
         timestamp = int(datetime(2026, 1, 13, 0, 0, 0, tzinfo=UTC).timestamp())
 
@@ -75,7 +75,7 @@ class TestIsInStageRange:
 class TestGetRiderRaceHistory:
     """Tests for get_rider_race_history function."""
 
-    def test_returns_data_from_profile(self):
+    def test_returns_data_from_profile(self) -> None:
         """Test that function returns data from profile response."""
         mock_client = MagicMock()
         mock_response = MagicMock()
@@ -92,7 +92,7 @@ class TestGetRiderRaceHistory:
         assert len(result) == 2
         mock_client.get.assert_called_once_with("/cache3/profile/rider123_all.json")
 
-    def test_returns_empty_list_on_exception(self):
+    def test_returns_empty_list_on_exception(self) -> None:
         """Test that function returns empty list on exception."""
         mock_client = MagicMock()
         mock_client.get.side_effect = Exception("Network error")
@@ -101,7 +101,7 @@ class TestGetRiderRaceHistory:
 
         assert result == []
 
-    def test_returns_empty_list_for_empty_response(self):
+    def test_returns_empty_list_for_empty_response(self) -> None:
         """Test that function returns empty list for empty response."""
         mock_client = MagicMock()
         mock_response = MagicMock()
@@ -116,7 +116,7 @@ class TestGetRiderRaceHistory:
 class TestBatchDiscoveryProcessor:
     """Tests for BatchDiscoveryProcessor class."""
 
-    def test_process_rider_skips_already_processed(self):
+    def test_process_rider_skips_already_processed(self) -> None:
         """Test that already processed riders are skipped."""
         mock_client = MagicMock()
         processor = BatchDiscoveryProcessor(mock_client, stages=[])
@@ -129,7 +129,7 @@ class TestBatchDiscoveryProcessor:
         assert events == 0
         mock_client.get.assert_not_called()
 
-    def test_process_rider_marks_as_processed(self):
+    def test_process_rider_marks_as_processed(self) -> None:
         """Test that rider is marked as processed after processing."""
         mock_client = MagicMock()
         mock_response = MagicMock()
@@ -144,7 +144,7 @@ class TestBatchDiscoveryProcessor:
 
         assert "123" in checkpoint.riders_processed
 
-    def test_process_rider_discovers_tdz_events(self):
+    def test_process_rider_discovers_tdz_events(self) -> None:
         """Test that TDZ events are discovered from rider history."""
         mock_client = MagicMock()
         mock_response = MagicMock()
@@ -184,7 +184,7 @@ class TestBatchDiscoveryProcessor:
         assert "12345" in checkpoint.events_discovered
         assert "99999" not in checkpoint.events_discovered
 
-    def test_process_rider_handles_concurrent_stages(self):
+    def test_process_rider_handles_concurrent_stages(self) -> None:
         """Test that events spanning concurrent stages are added to both."""
         mock_client = MagicMock()
         mock_response = MagicMock()
@@ -227,7 +227,7 @@ class TestBatchDiscoveryProcessor:
         assert "3.1" in stage_numbers
         assert "3.2" in stage_numbers
 
-    def test_process_batch(self):
+    def test_process_batch(self) -> None:
         """Test processing a batch of riders."""
         mock_client = MagicMock()
         mock_response = MagicMock()
@@ -251,7 +251,7 @@ class TestBatchDiscoveryProcessor:
         assert events_discovered == 0
         assert len(checkpoint.riders_processed) == 3
 
-    def test_process_next_batch_returns_false_when_all_done(self):
+    def test_process_next_batch_returns_false_when_all_done(self) -> None:
         """Test that process_next_batch returns False when no pending riders."""
         mock_client = MagicMock()
         processor = BatchDiscoveryProcessor(mock_client, stages=[])
@@ -266,7 +266,7 @@ class TestBatchDiscoveryProcessor:
 
         assert more_work is False
 
-    def test_process_next_batch_processes_batch_size(self):
+    def test_process_next_batch_processes_batch_size(self) -> None:
         """Test that process_next_batch respects batch size."""
         mock_client = MagicMock()
         mock_response = MagicMock()
@@ -300,7 +300,7 @@ class TestBatchDiscoveryProcessor:
 class TestBuildStagesInfo:
     """Tests for build_stages_info function."""
 
-    def test_builds_stage_info_dict(self):
+    def test_builds_stage_info_dict(self) -> None:
         """Test that stages are converted to info dictionaries."""
         mock_stage = MagicMock()
         mock_stage.number = "1"
@@ -321,7 +321,7 @@ class TestBuildStagesInfo:
         assert result[0]["event_search_patterns"] == ["stage 1"]
         assert result[0]["option_letter"] == "C"
 
-    def test_handles_stage_without_courses(self):
+    def test_handles_stage_without_courses(self) -> None:
         """Test that stages without courses get default option letter."""
         mock_stage = MagicMock()
         mock_stage.number = "1"

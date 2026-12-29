@@ -16,8 +16,9 @@ from src.fetcher import (
     fetch_event_results,
     find_tdz_race_events_with_timestamps,
 )
-from src.models import DEFAULT_PENALTY_CONFIG, RaceResult
-from src.models.tour import STAGE_ORDER
+from src.json_types import JsonObject
+from src.models import DEFAULT_PENALTY_CONFIG, RaceResult, RiderRegistry, StageResult
+from src.models.tour import STAGE_ORDER, TourConfig
 from src.processor import process_stage_results
 
 logging.basicConfig(
@@ -51,7 +52,7 @@ def load_event_timestamps() -> dict[str, str]:
     timestamps_file = DATA_DIR / "event_timestamps.json"
     if timestamps_file.exists():
         with timestamps_file.open() as f:
-            return json.load(f)
+            return {str(k): str(v) for k, v in json.load(f).items()}
     return {}
 
 
@@ -64,7 +65,7 @@ def save_event_timestamps(timestamps: dict[str, str]) -> None:
     logger.info(f"Saved {len(timestamps)} event timestamps")
 
 
-def load_cache_metadata() -> dict:
+def load_cache_metadata() -> JsonObject:
     """Load cache metadata tracking finalized events."""
     if CACHE_METADATA_FILE.exists():
         with CACHE_METADATA_FILE.open() as f:
@@ -72,7 +73,7 @@ def load_cache_metadata() -> dict:
     return {"finalized_stages": {}, "event_cache": {}}
 
 
-def save_cache_metadata(metadata: dict) -> None:
+def save_cache_metadata(metadata: JsonObject) -> None:
     """Save cache metadata."""
     CACHE_METADATA_FILE.parent.mkdir(parents=True, exist_ok=True)
     with CACHE_METADATA_FILE.open("w") as f:
@@ -151,7 +152,7 @@ def load_cached_race_results(stage: str) -> list[RaceResult] | None:
     return [RaceResult.model_validate(r) for r in data]
 
 
-def save_stage_results(stage: str, group: str, results: list) -> None:
+def save_stage_results(stage: str, group: str, results: list[StageResult]) -> None:
     """Save processed stage results to cache."""
     cache_file = CACHE_DIR / f"stage_{stage}_group_{group}.json"
     cache_file.parent.mkdir(parents=True, exist_ok=True)
@@ -164,7 +165,7 @@ def save_stage_results(stage: str, group: str, results: list) -> None:
 
 def discover_event_ids(
     client: ZwiftPowerClient,
-    tour_config,
+    tour_config: TourConfig,
     force: bool = False,
 ) -> dict[str, list[str]]:
     """Discover TdZ event IDs from ZwiftPower."""
@@ -213,7 +214,7 @@ def fetch_stage_from_zwiftpower(
     client: ZwiftPowerClient,
     stage_number: str,
     event_ids: list[str],
-    rider_registry,
+    rider_registry: RiderRegistry,
     use_cache: bool = True,
     stage_is_complete: bool = False,
 ) -> list[RaceResult]:
@@ -386,24 +387,26 @@ def fetch_all_stages(
 
             # Process with handicaps and penalties
             is_provisional = stage.is_active
-            group_a, group_b = process_stage_results(
+            group_a, group_b, uncategorized = process_stage_results(
                 race_results,
                 rider_registry,
                 stage.number,
                 is_provisional=is_provisional,
                 penalty_config=DEFAULT_PENALTY_CONFIG,
+                stage=stage,
             )
 
             # Save processed results
             save_stage_results(stage.number, "A", group_a)
             save_stage_results(stage.number, "B", group_b)
+            save_stage_results(stage.number, "uncategorized", uncategorized)
 
             logger.info(
                 f"Stage {stage.number}: {len(group_a)} Group A, {len(group_b)} Group B"
             )
 
 
-def main():
+def main() -> None:
     """Main entry point."""
     # Load environment variables from .env file
     load_dotenv()
@@ -528,7 +531,7 @@ How to find event IDs:
     # Check if we have event IDs before trying to fetch
     if not args.discover_events:
         event_ids = load_event_ids()
-        has_ids = any(len(v) > 0 for v in event_ids.values() if isinstance(v, list))
+        has_ids = any(len(v) > 0 for v in event_ids.values())
         if not has_ids:
             print("\n" + "=" * 60)
             print("No event IDs configured!")

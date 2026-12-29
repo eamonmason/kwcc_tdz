@@ -9,7 +9,7 @@ from src.discovery.staging import DEFAULT_TTL_SECONDS, DiscoveryStaging
 class TestDiscoveryStagingWriteEvents:
     """Tests for writing events to staging table."""
 
-    def test_write_events_returns_zero_for_empty_list(self):
+    def test_write_events_returns_zero_for_empty_list(self) -> None:
         """Test that write_events returns 0 for empty input."""
         mock_dynamodb = MagicMock()
         staging = DiscoveryStaging("test-table", dynamodb_resource=mock_dynamodb)
@@ -18,7 +18,7 @@ class TestDiscoveryStagingWriteEvents:
 
         assert result == 0
 
-    def test_write_events_writes_to_dynamodb(self):
+    def test_write_events_writes_to_dynamodb(self) -> None:
         """Test that write_events writes items to DynamoDB."""
         mock_table = MagicMock()
         mock_batch_writer = MagicMock()
@@ -58,7 +58,7 @@ class TestDiscoveryStagingWriteEvents:
         assert "ttl" in item
         assert "discovery_time" in item
 
-    def test_write_events_skips_events_without_required_fields(self):
+    def test_write_events_skips_events_without_required_fields(self) -> None:
         """Test that events without required fields are skipped."""
         mock_table = MagicMock()
         mock_batch_writer = MagicMock()
@@ -84,7 +84,7 @@ class TestDiscoveryStagingWriteEvents:
         assert result == 3  # Returns count of input, not successful writes
         assert mock_batch_writer.put_item.call_count == 1
 
-    def test_write_events_sets_ttl(self):
+    def test_write_events_sets_ttl(self) -> None:
         """Test that TTL is set correctly."""
         mock_table = MagicMock()
         mock_batch_writer = MagicMock()
@@ -114,7 +114,7 @@ class TestDiscoveryStagingWriteEvents:
 class TestDiscoveryStagingScanAllEvents:
     """Tests for scanning events from staging table."""
 
-    def test_scan_all_events_returns_items(self):
+    def test_scan_all_events_returns_items(self) -> None:
         """Test that scan_all_events returns all items."""
         mock_table = MagicMock()
         mock_table.scan.return_value = {
@@ -135,7 +135,7 @@ class TestDiscoveryStagingScanAllEvents:
         assert result[0]["event_id"] == "1"
         assert result[1]["event_id"] == "2"
 
-    def test_scan_all_events_handles_pagination(self):
+    def test_scan_all_events_handles_pagination(self) -> None:
         """Test that scan_all_events handles pagination."""
         mock_table = MagicMock()
 
@@ -166,7 +166,7 @@ class TestDiscoveryStagingScanAllEvents:
 class TestDiscoveryStagingGetUniqueEvents:
     """Tests for getting deduplicated events."""
 
-    def test_get_unique_events_deduplicates_by_event_id(self):
+    def test_get_unique_events_deduplicates_by_event_id(self) -> None:
         """Test that events are deduplicated by event_id."""
         mock_table = MagicMock()
         mock_table.scan.return_value = {
@@ -206,7 +206,7 @@ class TestDiscoveryStagingGetUniqueEvents:
         assert "1" in result
         assert "2" in result
 
-    def test_get_unique_events_aggregates_stage_numbers(self):
+    def test_get_unique_events_aggregates_stage_numbers(self) -> None:
         """Test that stage numbers are aggregated."""
         mock_table = MagicMock()
         mock_table.scan.return_value = {
@@ -239,7 +239,7 @@ class TestDiscoveryStagingGetUniqueEvents:
         assert "3.1" in result["1"]["stage_numbers"]
         assert "3.2" in result["1"]["stage_numbers"]
 
-    def test_get_unique_events_aggregates_discovery_sources(self):
+    def test_get_unique_events_aggregates_discovery_sources(self) -> None:
         """Test that discovery sources are aggregated."""
         mock_table = MagicMock()
         mock_table.scan.return_value = {
@@ -276,7 +276,7 @@ class TestDiscoveryStagingGetUniqueEvents:
 class TestDiscoveryStagingClearStaging:
     """Tests for clearing the staging table."""
 
-    def test_clear_staging_returns_zero_for_empty_table(self):
+    def test_clear_staging_returns_zero_for_empty_table(self) -> None:
         """Test that clear_staging returns 0 for empty table."""
         mock_table = MagicMock()
         mock_table.scan.return_value = {"Items": []}
@@ -290,7 +290,7 @@ class TestDiscoveryStagingClearStaging:
 
         assert result == 0
 
-    def test_clear_staging_deletes_all_items(self):
+    def test_clear_staging_deletes_all_items(self) -> None:
         """Test that clear_staging deletes all items."""
         mock_table = MagicMock()
         mock_table.scan.return_value = {

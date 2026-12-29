@@ -20,7 +20,7 @@ def get_latest_stage(
     return reached[-1] if reached else None
 
 
-def get_missed_stage_time(results: list[StageResult]) -> int | None:
+def get_missed_stage_time(results: list[StageResult]) -> int:
     """
     Get the time given to a rider who misses a stage: the group's slowest.
 
@@ -28,7 +28,7 @@ def get_missed_stage_time(results: list[StageResult]) -> int | None:
     handicap once, to their total. Guests set it only if no club member rode.
     """
     club = [r for r in results if not r.guest]
-    return max((r.stage_time_seconds for r in club or results), default=None)
+    return max(r.stage_time_seconds for r in club or results)
 
 
 def calculate_gc_standings(
@@ -94,6 +94,7 @@ def calculate_gc_standings(
     pending: list[GCStanding] = []
     for rider_id, ridden in riders.items():
         latest = list(ridden.values())[-1]
+        assert latest.handicap_group is not None  # Left out above
         missed = [s for s in counted if s not in ridden and s in missed_times]
         is_pending = any(s not in ridden and s not in missed_times for s in counted)
         stage_times = {

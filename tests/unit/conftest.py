@@ -2,7 +2,10 @@
 
 import importlib
 import json
-from datetime import UTC, datetime
+from collections.abc import Iterator
+from datetime import UTC, datetime, tzinfo
+from types import ModuleType
+from typing import TYPE_CHECKING, Self
 
 import boto3
 import httpx
@@ -11,11 +14,15 @@ from bs4 import BeautifulSoup
 from moto import mock_aws
 
 from src.fetcher.client import ZwiftPowerClient
+from src.json_types import JsonObject
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3 import S3Client
 
 DATA, SITE, REGION = "test-data", "test-site", "eu-west-1"
 MEDALS = {"\U0001f947": "1", "\U0001f948": "2", "\U0001f949": "3"}
 
-RIDERS = {
+RIDERS: JsonObject = {
     "riders": [
         {"name": "Ann", "zwiftpower_id": "1", "handicap_group": "A3", "gender": "F"},
         {"name": "Bob", "zwiftpower_id": "2", "handicap_group": "B4", "gender": "M"},
@@ -23,8 +30,9 @@ RIDERS = {
 }
 
 
-def utc(*args) -> datetime:
-    return datetime(*args, tzinfo=UTC)
+def utc(*args: int) -> datetime:
+    year, month, day, *time = args
+    return datetime(year, month, day, *time, tzinfo=UTC)
 
 
 def table_rows(html: str, section_id: str) -> list[list[str]]:
@@ -40,14 +48,20 @@ def table_rows(html: str, section_id: str) -> list[list[str]]:
 class FakeZwiftPower:
     """Serves the two ZwiftPower feeds the fetcher uses."""
 
-    def __init__(self):
-        self.events: dict[str, dict] = {}
-        self.results: dict[str, list[dict]] = {}
+    def __init__(self) -> None:
+        self.events: dict[str, JsonObject] = {}
+        self.results: dict[str, list[JsonObject]] = {}
         self.requests: list[str] = []
         self.list_available = True
         self.results_available = True
 
-    def add(self, event_id, name, start, *results):
+    def add(
+        self,
+        event_id: str,
+        name: str,
+        start: datetime,
+        *results: tuple[str, str, int],
+    ) -> None:
         """Add an event. Results are (rider_id, category, seconds)."""
         self.events[event_id] = {"zid": event_id, "t": name, "tm": start.timestamp()}
         self.results[event_id] = [
@@ -66,17 +80,97 @@ class FakeZwiftPower:
         return httpx.Response(403)
 
 
+class Clock(datetime):
+    """The current time, as set by the test."""
+
+    current: Self
+
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> Self:  # noqa: ARG003
+        return cls.current
+
+    @classmethod
+    def set(cls, *when: int) -> None:
+        year, month, day, *time = when
+        cls.current = cls(year, month, day, *time, tzinfo=UTC)
+
+
+class Season:
+    """Runs the real handlers, and reads what they store and publish."""
+
+    def __init__(
+        self,
+        s3: "S3Client",
+        zwiftpower: FakeZwiftPower,
+        fetcher: ModuleType,
+        processor: ModuleType,
+    ) -> None:
+        self.s3 = s3
+        self.zp = zwiftpower
+        self._fetcher = fetcher
+        self._processor = processor
+
+    def set_riders(self, riders: JsonObject = RIDERS) -> None:
+        self.s3.put_object(
+            Bucket=DATA,
+            Key="config/tdz-2027/riders.json",
+            Body=json.dumps(riders),
+        )
+
+    def run(self, *when: int, **event: object) -> JsonObject:
+        Clock.set(*when)
+        self.zp.requests.clear()
+        return self._fetcher.handler(event, None)
+
+    def results(self, stage: str) -> dict[str, tuple[int, int]]:
+        """Get {rider name: (raw seconds, penalty)} for a stage."""
+        found: dict[str, tuple[int, int]] = {}
+        for group in "AB":
+            key = f"results/tdz-2027/stage_{stage}_group_{group}.json"
+            try:
+                body = self.s3.get_object(Bucket=DATA, Key=key)["Body"].read()
+            except self.s3.exceptions.NoSuchKey:
+                continue
+            for r in json.loads(body):
+                found[r["rider_name"]] = (
+                    r["raw_time_seconds"],
+                    r["penalty_seconds"],
+                )
+        return found
+
+    def put(self, key: str, data: object) -> None:
+        """Store a file in the data bucket."""
+        self.s3.put_object(Bucket=DATA, Key=key, Body=json.dumps(data))
+
+    def delete(self, key: str) -> None:
+        self.s3.delete_object(Bucket=DATA, Key=key)
+
+    def get(self, key: str) -> list[JsonObject]:
+        return json.loads(self.s3.get_object(Bucket=DATA, Key=key)["Body"].read())
+
+    def publish(self) -> JsonObject:
+        """Regenerate the website without fetching anything."""
+        return self._processor.handler({"source": "data_fetcher"}, None)
+
+    def stage_table(self, stage: str, table: str) -> dict[str, tuple[str, str, str]]:
+        """Get {rider: (position, stage time, gap)} from a stage page."""
+        rows = table_rows(self.page(f"stage_{stage}.html"), table)
+        return {r[1]: (r[0], r[2], r[3]) for r in rows}
+
+    def gc_table(self, stage: str, table: str) -> dict[str, tuple[str, str, str]]:
+        """Get {rider: (position, total, gap)} from the GC after a stage."""
+        rows = table_rows(self.page("gc.html"), f"{table}-stage-{stage}")
+        return {r[1]: (r[0], r[3], r[4]) for r in rows}
+
+    def page(self, name: str) -> str:
+        return self.s3.get_object(Bucket=SITE, Key=name)["Body"].read().decode()
+
+
 @pytest.fixture
-def season(monkeypatch):
+def season(monkeypatch: pytest.MonkeyPatch) -> Iterator[Season]:
     """A season whose clock and ZwiftPower data the test controls."""
 
-    class Clock(datetime):
-        current = utc(2027, 1, 1)
-
-        @classmethod
-        def now(cls, tz=None):  # noqa: ARG003
-            return cls.current
-
+    Clock.set(2027, 1, 1)
     for name, value in {
         "AWS_ACCESS_KEY_ID": "test",
         "AWS_SECRET_ACCESS_KEY": "test",
@@ -90,7 +184,7 @@ def season(monkeypatch):
 
     zwiftpower = FakeZwiftPower()
 
-    def enter(client):
+    def enter(client: ZwiftPowerClient) -> ZwiftPowerClient:
         client._client = httpx.Client(
             base_url="https://zwiftpower.test",
             transport=httpx.MockTransport(zwiftpower.respond),
@@ -118,62 +212,4 @@ def season(monkeypatch):
             lambda: processor.handler({"source": "data_fetcher"}, None),
         )
 
-        class Season:
-            zp = zwiftpower
-
-            def set_riders(self, riders=RIDERS):
-                s3.put_object(
-                    Bucket=DATA,
-                    Key="config/tdz-2027/riders.json",
-                    Body=json.dumps(riders),
-                )
-
-            def run(self, *when, **event):
-                Clock.current = utc(*when)
-                zwiftpower.requests.clear()
-                return fetcher.handler(event, None)
-
-            def results(self, stage):
-                """Get {rider name: (raw seconds, penalty)} for a stage."""
-                found = {}
-                for group in "AB":
-                    key = f"results/tdz-2027/stage_{stage}_group_{group}.json"
-                    try:
-                        body = s3.get_object(Bucket=DATA, Key=key)["Body"].read()
-                    except s3.exceptions.NoSuchKey:
-                        continue
-                    for r in json.loads(body):
-                        found[r["rider_name"]] = (
-                            r["raw_time_seconds"],
-                            r["penalty_seconds"],
-                        )
-                return found
-
-            def put(self, key, data):
-                """Store a file in the data bucket."""
-                s3.put_object(Bucket=DATA, Key=key, Body=json.dumps(data))
-
-            def delete(self, key):
-                s3.delete_object(Bucket=DATA, Key=key)
-
-            def get(self, key):
-                return json.loads(s3.get_object(Bucket=DATA, Key=key)["Body"].read())
-
-            def publish(self):
-                """Regenerate the website without fetching anything."""
-                return processor.handler({"source": "data_fetcher"}, None)
-
-            def stage_table(self, stage, table):
-                """Get {rider: (position, stage time, gap)} from a stage page."""
-                rows = table_rows(self.page(f"stage_{stage}.html"), table)
-                return {r[1]: (r[0], r[2], r[3]) for r in rows}
-
-            def gc_table(self, stage, table):
-                """Get {rider: (position, total, gap)} from the GC after a stage."""
-                rows = table_rows(self.page("gc.html"), f"{table}-stage-{stage}")
-                return {r[1]: (r[0], r[3], r[4]) for r in rows}
-
-            def page(self, name):
-                return s3.get_object(Bucket=SITE, Key=name)["Body"].read().decode()
-
-        yield Season()
+        yield Season(s3, zwiftpower, fetcher, processor)

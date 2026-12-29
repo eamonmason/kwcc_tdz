@@ -32,7 +32,7 @@ class TestMergeResults:
             timestamp=datetime(2026, 1, 13, 17, 0, 0),
         )
 
-    def test_merge_adds_new_rider(self):
+    def test_merge_adds_new_rider(self) -> None:
         """Manual result for a new rider is added to automatic results."""
         automatic = [
             self._create_stage_result("111", "Existing Rider", 2400),
@@ -56,7 +56,7 @@ class TestMergeResults:
         assert laura.raw_time_seconds == 2850
         assert laura.event_id == "manual:strava:123"
 
-    def test_merge_overrides_existing_rider(self):
+    def test_merge_overrides_existing_rider(self) -> None:
         """Manual result overrides automatic result for the same rider."""
         automatic = [
             self._create_stage_result("111", "Rider A", 2400, event_id="auto_event"),
@@ -86,7 +86,7 @@ class TestMergeResults:
         assert rider_b.raw_time_seconds == 2450
         assert rider_b.event_id == "manual:correction"
 
-    def test_merge_empty_automatic(self):
+    def test_merge_empty_automatic(self) -> None:
         """Manual results work when automatic list is empty."""
         automatic: list[StageResult] = []
         manual = [
@@ -98,7 +98,7 @@ class TestMergeResults:
         assert len(merged) == 1
         assert merged[0].rider_id == "999"
 
-    def test_merge_empty_manual(self):
+    def test_merge_empty_manual(self) -> None:
         """Automatic results unchanged when manual list is empty."""
         automatic = [
             self._create_stage_result("111", "Rider A", 2400),
@@ -111,7 +111,7 @@ class TestMergeResults:
         assert len(merged) == 2
         assert {r.rider_id for r in merged} == {"111", "222"}
 
-    def test_merge_both_empty(self):
+    def test_merge_both_empty(self) -> None:
         """Empty lists return empty result."""
         automatic: list[StageResult] = []
         manual: list[StageResult] = []
@@ -120,7 +120,7 @@ class TestMergeResults:
 
         assert merged == []
 
-    def test_merge_multiple_manual_riders(self):
+    def test_merge_multiple_manual_riders(self) -> None:
         """Multiple manual riders can be added at once."""
         automatic = [
             self._create_stage_result("111", "Rider A", 2400),
@@ -136,7 +136,7 @@ class TestMergeResults:
         rider_ids = {r.rider_id for r in merged}
         assert rider_ids == {"111", "222", "333"}
 
-    def test_merge_preserves_all_fields(self):
+    def test_merge_preserves_all_fields(self) -> None:
         """All StageResult fields are preserved in merge."""
         automatic: list[StageResult] = []
         manual = [

@@ -1,7 +1,6 @@
 """Rider data model with handicap calculations."""
 
 import logging
-from typing import Any
 
 from pydantic import BaseModel, Field, computed_field, field_validator
 
@@ -38,12 +37,12 @@ class Rider(BaseModel):
 
     @field_validator("zwiftpower_id", mode="before")
     @classmethod
-    def _id_as_text(cls, value: Any) -> Any:
+    def _id_as_text(cls, value: object) -> object:
         return str(value).strip() if isinstance(value, (int, str)) else value
 
     @field_validator("handicap_group", mode="before")
     @classmethod
-    def _known_group(cls, value: Any) -> str | None:
+    def _known_group(cls, value: object) -> str | None:
         """Treat an unknown group as none, so one mistake cannot stop a stage."""
         group = str(value or "").strip().upper()
         if not group:

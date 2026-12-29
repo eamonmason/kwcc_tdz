@@ -1,8 +1,11 @@
 """Compute stack with Lambda functions and EventBridge."""
 
+# CDK names some parameters differently in its classes and its interfaces, so ty
+# rejects valid arguments. The "ty: ignore" comments below are only for that.
 from aws_cdk import (
     CfnOutput,
     Duration,
+    Environment,
     Stack,
 )
 from aws_cdk import (
@@ -48,12 +51,18 @@ class ComputeStack(Stack):
         environment: str,
         data_bucket: s3.IBucket,
         website_bucket: s3.IBucket,
-        zwiftpower_secret: secretsmanager.ISecret,
+        zwiftpower_secret: secretsmanager.ISecret | secretsmanager.Secret,
         cloudfront_distribution_id: str = "",
         enable_schedule: bool = True,
-        **kwargs,
+        env: Environment | None = None,
+        cross_region_references: bool | None = None,
     ) -> None:
-        super().__init__(scope, construct_id, **kwargs)
+        super().__init__(
+            scope,
+            construct_id,
+            env=env,
+            cross_region_references=cross_region_references,
+        )
 
         # Lambda layer for dependencies only (not src code)
         # Use x86_64 architecture to match the bundling platform
@@ -195,9 +204,9 @@ class ComputeStack(Stack):
 
             hourly_rule.add_target(
                 targets.LambdaFunction(
-                    self.data_fetcher,
+                    self.data_fetcher,  # ty: ignore[invalid-argument-type]
                     retry_attempts=2,
-                )
+                )  # ty: ignore[invalid-argument-type]
             )
 
         # Outputs
@@ -238,7 +247,7 @@ class ComputeStack(Stack):
             evaluation_periods=1,
             comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
             treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
-        ).add_alarm_action(cloudwatch_actions.SnsAction(self.alerts_topic))
+        ).add_alarm_action(cloudwatch_actions.SnsAction(self.alerts_topic))  # ty: ignore[invalid-argument-type]
 
         # Data fetcher throttles
         cloudwatch.Alarm(
@@ -254,7 +263,7 @@ class ComputeStack(Stack):
             evaluation_periods=1,
             comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
             treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
-        ).add_alarm_action(cloudwatch_actions.SnsAction(self.alerts_topic))
+        ).add_alarm_action(cloudwatch_actions.SnsAction(self.alerts_topic))  # ty: ignore[invalid-argument-type]
 
         # Processor errors
         cloudwatch.Alarm(
@@ -270,7 +279,7 @@ class ComputeStack(Stack):
             evaluation_periods=1,
             comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
             treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
-        ).add_alarm_action(cloudwatch_actions.SnsAction(self.alerts_topic))
+        ).add_alarm_action(cloudwatch_actions.SnsAction(self.alerts_topic))  # ty: ignore[invalid-argument-type]
 
         CfnOutput(
             self,

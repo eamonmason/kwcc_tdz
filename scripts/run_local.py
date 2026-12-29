@@ -11,7 +11,13 @@ from tempfile import TemporaryDirectory
 
 from src.config import get_tour_config, load_riders_from_csv
 from src.generator import WebsiteGenerator
-from src.models import DEFAULT_PENALTY_CONFIG, RaceResult, StageResult
+from src.models import (
+    DEFAULT_PENALTY_CONFIG,
+    RaceResult,
+    Rider,
+    RiderRegistry,
+    StageResult,
+)
 from src.models.tour import STAGE_ORDER
 from src.processor import build_tour_standings, process_stage_results
 
@@ -54,14 +60,18 @@ def load_all_cached_results() -> (
     return results if results else None
 
 
-def create_sample_race_results(rider_registry, stage_number: str) -> list[RaceResult]:
+def create_sample_race_results(
+    rider_registry: RiderRegistry, stage_number: str
+) -> list[RaceResult]:
     """Create sample race results for testing."""
     import random
 
     results = []
     base_time = 2400  # 40 minutes base
 
-    stage_start = get_tour_config().get_stage(stage_number).start_datetime
+    stage = get_tour_config().get_stage(stage_number)
+    if stage is None:
+        raise ValueError(f"Unknown stage: {stage_number}")
 
     for rider in rider_registry.riders:
         # Add some randomness to times
@@ -73,10 +83,10 @@ def create_sample_race_results(rider_registry, stage_number: str) -> list[RaceRe
 
         if is_penalty_event:
             # Monday 5pm
-            timestamp = stage_start.replace(hour=17)
+            timestamp = stage.start_datetime.replace(hour=17)
         else:
             # Tuesday 6pm (no penalty)
-            timestamp = stage_start.replace(hour=18) + timedelta(days=1)
+            timestamp = stage.start_datetime.replace(hour=18) + timedelta(days=1)
 
         result = RaceResult(
             rider_id=rider.zwiftpower_id,
@@ -182,7 +192,7 @@ def generate_website_from_cache(output_dir: Path) -> tuple[list[Path] | None, bo
     return generated_files, False
 
 
-def generate_sample_website(output_dir: Path, num_stages: int = 3):
+def generate_sample_website(output_dir: Path, num_stages: int = 3) -> list[Path]:
     """Generate website with sample data."""
     print(f"Generating sample website with {num_stages} stages...", flush=True)
 
@@ -192,8 +202,6 @@ def generate_sample_website(output_dir: Path, num_stages: int = 3):
         rider_registry = load_riders_from_csv(RIDERS_CSV)
     else:
         # Use built-in sample riders
-        from src.models import Rider, RiderRegistry
-
         print("Using sample test riders (CSV not found)", flush=True)
         sample_riders = [
             Rider(
@@ -249,7 +257,9 @@ def generate_sample_website(output_dir: Path, num_stages: int = 3):
     # Generate sample results for specified stages
     group_a_results: dict[str, list[StageResult]] = {}
     group_b_results: dict[str, list[StageResult]] = {}
-    stage_results_dict: dict[str, tuple[list[StageResult], list[StageResult]]] = {}
+    stage_results_dict: dict[
+        str, tuple[list[StageResult], list[StageResult], list[StageResult]]
+    ] = {}
 
     # Use first num_stages from STAGE_ORDER
     stages_to_generate = STAGE_ORDER[:num_stages]
@@ -259,7 +269,7 @@ def generate_sample_website(output_dir: Path, num_stages: int = 3):
         race_results = create_sample_race_results(rider_registry, stage)
         print(f"  Created {len(race_results)} race results", flush=True)
 
-        group_a, group_b = process_stage_results(
+        group_a, group_b, uncategorized = process_stage_results(
             race_results,
             rider_registry,
             stage,
@@ -267,11 +277,12 @@ def generate_sample_website(output_dir: Path, num_stages: int = 3):
                 stage == stages_to_generate[-1]
             ),  # Last stage is provisional
             penalty_config=DEFAULT_PENALTY_CONFIG,
+            stage=tour_config.get_stage(stage),
         )
 
         group_a_results[stage] = group_a
         group_b_results[stage] = group_b
-        stage_results_dict[stage] = (group_a, group_b)
+        stage_results_dict[stage] = (group_a, group_b, uncategorized)
 
         print(
             f"  Group A: {len(group_a)} riders, Group B: {len(group_b)} riders",
@@ -313,7 +324,7 @@ def generate_sample_website(output_dir: Path, num_stages: int = 3):
     return generated_files
 
 
-def serve_website(directory: Path, port: int = 8000):
+def serve_website(directory: Path, port: int = 8000) -> None:
     """Serve the website locally."""
     import os
 
@@ -337,7 +348,7 @@ def serve_website(directory: Path, port: int = 8000):
             print("\nShutting down...")
 
 
-def main():
+def main() -> None:
     """Main entry point."""
     import argparse
 
