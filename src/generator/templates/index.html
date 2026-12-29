@@ -75,6 +75,9 @@
         {% for stage in shown %}
         <p class="route"><a href="stage_{{ stage.number }}.html">{{ stage.display_route }}</a></p>
         <p>{{ stage.display_distance_km }} km with {{ stage.display_elevation_m }} m of climbing</p>
+        {% if stage.primary_course %}
+        {{ parts.category(stage.primary_course.option_letter) }}
+        {% endif %}
         {% endfor %}
         {% if open_stages %}
         <p><strong>Open</strong> until {{ shown[0].end_datetime|clock_day }}</p>
@@ -89,6 +92,19 @@
 </div>
 
 <div class="container">
+    {% if next_rides %}
+    <section class="block" id="next-rides">
+        <h2>Next rides</h2>
+        <p class="note">Times are GMT. Choose a time to open the ride in Zwift and sign up. {% for stage in rides_stages %}Pick category {{ stage.primary_course.option_letter }} for Stage {{ stage.number }}. {% endfor %}</p>
+        <ul class="rides">
+            {% for ride in next_rides %}
+            {{ parts.ride(ride, rides_stages[0].primary_course.penalty_events, show_day=True) }}
+            {% endfor %}
+        </ul>
+        <p><a class="more" href="stage_{{ rides_stages[0].number }}.html#rides">All the rides to come</a></p>
+    </section>
+    {% endif %}
+
     {% if tour_started %}
     <section class="block">
         <h2>Overall standings</h2>
@@ -106,7 +122,7 @@
     <section class="block">
         <h2>Make your ride count</h2>
         <ul class="facts">
-            <li>Join a group ride in the right category for the stage. Races do not count.</li>
+            <li>Join a group ride and choose the category shown for the stage, because it sets your route. Races do not count.</li>
             <li>Share your results with ZwiftPower in <a href="https://my.zwift.com/profile/connections">your Zwift connections</a>. If you do not, they will not appear here.</li>
             {% if penalty_rule %}
             <li>{{ penalty_rule }}</li>
@@ -161,7 +177,7 @@
                         <span class="stage-world">{{ stage.name }}</span>
                         <span class="stage-size">{{ stage.display_distance_km }}&nbsp;km, {{ stage.display_elevation_m }}&nbsp;m&nbsp;up</span>
                         {% if stage.primary_course %}
-                        <span class="stage-category">category&nbsp;{{ stage.primary_course.option_letter }}</span>
+                        <span class="stage-category">Category&nbsp;<b>{{ stage.primary_course.option_letter }}</b></span>
                         {% endif %}
                         <span class="stage-when"><b>{% if stage.is_active %}Open now{% elif stage.is_complete %}Finished{% else %}Opens {{ stage.start_date.strftime('%a %-d %b') }}{% endif %}</b></span>
                     </span>

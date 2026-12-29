@@ -114,6 +114,70 @@ class FakeZwiftPower:
         return httpx.Response(200, json={"data": events})
 
 
+class FakeZwift:
+    """Serves Zwift's public feed of events to come. By default, a stage has one ride a day."""
+
+    def __init__(self) -> None:
+        self.available = True
+        self.requests = 0
+        self.events: list[JsonObject] = []
+        # Category letter -> route, for each Zwift stage. The numbers are real
+        routes = {
+            1: (3636436865, 3382019812, 2128890027),
+            2: (163688809, 54700404, 3314406972),
+            3: (3974965857, 576953930, 4258943387),
+            4: (2663908549, 3023359358, 3141079998),
+            5: (1805916570, 1880443431, 1776635757),
+            6: (2627606248, 3662705581, 46799750),
+        }
+        self.routes = {
+            stage: dict(zip("ABC", numbers, strict=True))
+            for stage, numbers in routes.items()
+        }
+        for stage in routes:
+            opens = utc(2027, 1, 4, 19) + timedelta(days=7 * (stage - 1))
+            for day in range(7):
+                self.add(1000 * stage + day, stage, opens + timedelta(days=day))
+            # The make-up week uses the same tags
+            self.add(1000 * stage + 100, stage, utc(2027, 2, 16, 12 + stage))
+
+    def add(
+        self,
+        event_id: int,
+        stage: int,
+        start: datetime,
+        name: str = "Stage {} - Tour De Zwift 2027",
+        **routes: int,
+    ) -> None:
+        """Add a ride. To change a category's route, give its letter and number."""
+        self.events.append(
+            {
+                "id": event_id,
+                "name": name.format(stage),
+                "eventStart": f"{start:%Y-%m-%dT%H:%M:%S}.000+0000",
+                "tags": ["tourdezwift2027", f"tourdezwift2027ridestage{stage}"],
+                "eventSubgroups": [
+                    {"subgroupLabel": letter, "routeId": route}
+                    for letter, route in {**self.routes[stage], **routes}.items()
+                ],
+            }
+        )
+
+    def respond(self, request: httpx.Request) -> httpx.Response:
+        self.requests += 1
+        if not self.available:
+            return httpx.Response(503)
+        params = request.url.params
+        found = [
+            event
+            for event in sorted(self.events, key=lambda e: e["eventStart"])
+            if params["tags"] in event["tags"]
+            and datetime.fromisoformat(event["eventStart"]) > Clock.current
+        ]
+        start = int(params["start"])
+        return httpx.Response(200, json=found[start : start + int(params["limit"])])
+
+
 class Clock(datetime):
     """The current time, as set by the test."""
 
@@ -138,9 +202,11 @@ class Season:
         zwiftpower: FakeZwiftPower,
         fetcher: ModuleType,
         processor: ModuleType,
+        zwift: FakeZwift,
     ) -> None:
         self.s3 = s3
         self.zp = zwiftpower
+        self.zwift = zwift
         self._fetcher = fetcher
         self._processor = processor
 
@@ -218,6 +284,11 @@ def season(monkeypatch: pytest.MonkeyPatch) -> Iterator[Season]:
     monkeypatch.setattr("src.persistence.locking.datetime", Clock)
 
     zwiftpower = FakeZwiftPower()
+    zwift = FakeZwift()
+    monkeypatch.setattr(
+        "src.fetcher.schedule.open_client",
+        lambda: httpx.Client(transport=httpx.MockTransport(zwift.respond)),
+    )
 
     def enter(client: ZwiftPowerClient) -> ZwiftPowerClient:
         client._client = httpx.Client(
@@ -255,4 +326,4 @@ def season(monkeypatch: pytest.MonkeyPatch) -> Iterator[Season]:
             ),
         )
 
-        yield Season(s3, zwiftpower, fetcher, processor)
+        yield Season(s3, zwiftpower, fetcher, processor, zwift)

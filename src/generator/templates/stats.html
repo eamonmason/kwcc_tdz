@@ -17,6 +17,40 @@
         <div><dt>Stages ridden</dt><dd id="stages-completed">{{ stages_with_data }}</dd></div>
     </dl>
 
+    {% if held_rides %}
+    <section id="course-stats">
+        <div class="table-wrapper" tabindex="0" role="region" aria-label="Rides on each course">
+            <table class="held">
+                <caption>Rides on each course</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Stage</th>
+                        <th scope="col" class="figure">Rides</th>
+                        <th scope="col" class="figure">Finishes</th>
+                        <th scope="col" class="figure">Ours</th>
+                        <th scope="col" class="figure">Fastest</th>
+                        <th scope="col" class="figure">Typical</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for stage in stages if stage.number in held_rides %}
+                    {% set held = held_rides[stage.number] %}
+                    <tr>
+                        <th scope="row"><a href="stage_{{ stage.number }}.html#held-rides">{{ stage.number }}. {{ stage.display_route }}</a></th>
+                        <td class="figure">{{ held.rides|count }}</td>
+                        <td class="figure">{{ "{:,}".format(held.total.finishes) }}</td>
+                        <td class="figure">{{ held.total.our_finishes }}</td>
+                        <td class="figure">{{ held.total.fastest_display }}</td>
+                        <td class="figure">{{ held.total.typical_display }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <p class="note">Finishes are by everyone on Zwift in the group rides that count. The typical time is the middle one.</p>
+    </section>
+    {% endif %}
+
     <div class="controls">
         <p>
             <label for="stage-select">Show</label>

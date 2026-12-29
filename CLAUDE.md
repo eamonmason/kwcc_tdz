@@ -115,6 +115,16 @@ ignored after 15 minutes in case a run was cut off. Manual runs always go ahead.
 - `{"stage_override": "all"}`: process every stage that has started. Use after changing riders or rules
 - `{"check_only": true}`: test the ZwiftPower sign-in without changing results
 
+## Rides
+
+- "Rides to join" comes from Zwift's public events feed (`src/fetcher/schedule.py`), which needs no login. Scheduled runs read it once an hour, and manual runs read it every time. It is kept in `schedule/{tour_id}/rides.json`
+- `Stage.zwift_event_tag` finds a stage's group rides. The make-up week uses the same tags, so rides outside the stage's dates are left out
+- `Course.zwift_route_id` checks that the category letter is still on our route. If it is not, those rides are left out and the fetcher fails, because the results would be wrong too
+- If the feed fails, results are still updated and the last list is kept. The fetcher fails, which raises the alarm, once the list is a day old
+- Link to `zwift.com/events/view/{id}`, with no country. Phones open that in the Zwift Companion app. Signing up from our site would need riders' Zwift passwords, so do not add it
+- The feed always gives 0 for how many have signed up, so do not show it
+- "Rides so far" counts everyone on Zwift who finished on the route, from the event results we already fetch. It is kept in `results/{tour_id}/stage_X_rides.json`, and holds no names
+
 ## Live Pages
 
 - `live.json` holds the time of the last check with no failure, and a version for each page. `static/js/live.js` reads it every 30 seconds and swaps the page's `<main>` if its version has changed

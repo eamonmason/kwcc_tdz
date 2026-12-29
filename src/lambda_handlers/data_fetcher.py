@@ -3,7 +3,7 @@
 import json
 import logging
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import boto3
 
@@ -16,16 +16,21 @@ from src.fetcher.events import (
     search_events_api,
 )
 from src.fetcher.exceptions import ZwiftPowerEventNotFoundError
+from src.fetcher.schedule import fetch_schedule
 from src.json_types import JsonObject
 from src.models import DEFAULT_PENALTY_CONFIG, RiderRegistry, StageResult
 from src.models.penalty import as_utc
+from src.models.rides import RideTimes, summarise_rides
 from src.models.tour import Stage, TourConfig
 from src.persistence import (
     EventResultsCache,
     RawEventStore,
+    load_ride_schedule,
     load_rider_registry,
     put_if_changed,
+    ride_schedule_key,
     run_lock,
+    stage_rides_key,
 )
 from src.processor import process_stage_results
 
@@ -34,6 +39,10 @@ MAX_NAME_LOOKUPS = 50
 # ZwiftPower makes its 7-day event list about once an hour, so scheduled runs read
 # it only in the first few minutes of each hour. The rest use the live list
 FULL_LIST_MINUTES = 3
+# Zwift rarely changes the rides to come, so scheduled runs read them once an hour
+SCHEDULE_INTERVAL = timedelta(hours=1)
+# A copy this old may be missing rides, so someone must look at it
+SCHEDULE_TOO_OLD = timedelta(days=1)
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -204,6 +213,7 @@ def process_single_stage(
             logger.warning(f"No start time for event {event_id}: no penalty applied")
 
     failures_before = client.results_failed
+    ride_times: list[RideTimes] = []
     course = stage.primary_course
     race_results = fetch_stage_results(
         client,
@@ -214,8 +224,17 @@ def process_single_stage(
         event_names,
         course.option_letter if course else None,
         course=course,
+        ride_times=ride_times,
     )
     logger.info(f"Fetched {len(race_results)} results for Stage {stage.number}")
+    rides = summarise_rides(ride_times)
+    if rides:
+        put_if_changed(
+            s3_client,
+            data_bucket,
+            stage_rides_key(tour_id, stage.number),
+            rides.model_dump_json(),
+        )
 
     # With no results, only clear the stored ones if that is really the answer
     if not race_results and (
@@ -264,6 +283,43 @@ def select_stages(tour_config: TourConfig, override: str | int | None) -> list[S
     if not stage:
         raise ValueError(f"Invalid stage: {override}")
     return [stage]
+
+
+def refresh_schedule(
+    tour_config: TourConfig, data_bucket: str, scheduled: bool
+) -> str | None:
+    """
+    Update the list of rides to come, if it is time to.
+
+    This never stops results being fetched. If Zwift cannot be read, the website
+    keeps the last list.
+
+    Returns:
+        What someone must look at, if anything
+    """
+    stages = [s for s in tour_config.stages if not s.is_complete]
+    if not stages:
+        return None
+
+    now = datetime.now(UTC)
+    stored = None
+    try:
+        stored = load_ride_schedule(s3_client, data_bucket, tour_config.tour_id)
+        if scheduled and stored and now - stored.fetched_at < SCHEDULE_INTERVAL:
+            return None
+        schedule, problems = fetch_schedule(stages, now)
+        put_if_changed(
+            s3_client,
+            data_bucket,
+            ride_schedule_key(tour_config.tour_id),
+            schedule.model_dump_json(),
+        )
+    except Exception as e:
+        logger.exception(f"Could not update the rides to come: {e}")
+        if stored and now - stored.fetched_at < SCHEDULE_TOO_OLD:
+            return None
+        return f"Could not update the rides to come: {e}"
+    return "; ".join(problems) or None
 
 
 def fetch_stages(
@@ -439,23 +495,30 @@ def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
         check_only = bool(event.get("check_only"))
         stages = select_stages(tour_config, event.get("stage_override"))
 
-        if not stages and not check_only:
-            logger.info("No stages to fetch")
-            # Keep the website up to date, and restore it if files are missing
-            invoke_processor_lambda(datetime.now(UTC))
-            return {"statusCode": 200, "body": "No active stages"}
-
         if check_only:
             return fetch_stages(tour_config, stages, data_bucket, check_only=True)
 
         scheduled = event.get("source") == "aws.events"
+        if not stages:
+            logger.info("No stages to fetch")
+            problem = refresh_schedule(tour_config, data_bucket, scheduled)
+            # Keep the website up to date, and restore it if files are missing
+            invoke_processor_lambda(datetime.now(UTC))
+            if problem:
+                raise RuntimeError(problem)
+            return {"statusCode": 200, "body": "No active stages"}
+
         with run_lock(
             s3_client, data_bucket, tour_config.tour_id, wait=scheduled
         ) as go_ahead:
             if not go_ahead:
                 logger.info("Skipped, because another run is in progress")
                 return {"statusCode": 200, "body": "Another run is in progress"}
-            return fetch_stages(tour_config, stages, data_bucket, scheduled)
+            problem = refresh_schedule(tour_config, data_bucket, scheduled)
+            response = fetch_stages(tour_config, stages, data_bucket, scheduled)
+            if problem:
+                raise RuntimeError(problem)
+            return response
 
     except Exception as e:
         logger.exception(f"Error fetching results: {e}")

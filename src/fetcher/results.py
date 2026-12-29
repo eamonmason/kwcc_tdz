@@ -13,6 +13,7 @@ from src.fetcher.feed import (
 )
 from src.models.result import RaceResult, parse_time
 from src.models.rider import RiderRegistry
+from src.models.rides import RideTimes, is_ride_together
 from src.models.tour import Course
 
 logger = logging.getLogger(__name__)
@@ -292,6 +293,7 @@ def fetch_stage_results(
     event_names: dict[str, str] | None = None,
     category_filter: str | None = None,
     course: Course | None = None,
+    ride_times: list[RideTimes] | None = None,
 ) -> list[RaceResult]:
     """
     Fetch results from multiple events for a stage.
@@ -307,6 +309,7 @@ def fetch_stage_results(
                         group rides, where the letter is the route. Not applied
                         to races, where it is the rider's ability.
         course: Optional course, used to skip races that cannot count for it.
+        ride_times: Optional list, to which every rider's times are added.
 
     Returns:
         Combined list of all race results (may include multiple per rider).
@@ -347,14 +350,25 @@ def fetch_stage_results(
                 client,
                 event_id,
                 stage_number,
-                rider_registry,
+                None,
                 event_timestamp,
                 event_name,
                 effective_category_filter,
             )
+            ours = _filter_to_kwcc(results, rider_registry)
+            if ride_times is not None:
+                ride_times.append(
+                    RideTimes(
+                        event_id=event_id,
+                        started_at=event_timestamp,
+                        ride_together=is_ride_together(event_name or ""),
+                        times=[r.raw_time_seconds for r in results],
+                        our_riders=len(ours),
+                    )
+                )
 
             # Keep all results - best selection happens after penalties are applied
-            all_results.extend(results)
+            all_results.extend(ours)
 
         except Exception as e:
             logger.warning(f"Error fetching event {event_id}: {e}")
