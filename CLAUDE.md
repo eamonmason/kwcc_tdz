@@ -88,7 +88,8 @@ kwcc_tdz/
 7. Website uploaded to S3, CloudFront cache invalidated
 8. Website accessible at `https://tdz.kingstonwheelers.cc`
 
-A stage is fetched until 24 hours after it closes, so its last events are not missed.
+A stage opens and closes at 16:00 UTC on a Monday. A ride that starts exactly when it closes is
+too late. A stage is fetched, and shown as provisional, until 24 hours after it closes.
 Each event's results are kept in `raw/results/{tour_id}/` for every rider, and are not
 fetched again once the event is 12 hours old. Riders added late are scored from these.
 
@@ -111,6 +112,10 @@ fetched again once the event is 12 hours old. Riders added late are scored from 
 | B4    | +0 minutes     |
 
 The handicap is added once to a rider's GC total, not for each stage.
+
+### Rider Changes
+
+`config/{tour_id}/riders.json` is applied to every stored result each time the website is generated. A change of group or handicap therefore applies to every stage, including earlier ones. A rider taken off the list is removed from every stage.
 
 ### GC Standings
 
@@ -136,7 +141,7 @@ Example: Raw 45:10 (+1 min penalty = 46:10) beats raw 45:30 (no penalty = 45:30)
 
 ### Race vs Ride Events
 
-- **Detection**: Regex pattern `\brace\b` (case-insensitive) in event names
+- **Detection**: "race", "races" or "racing" as a whole word in the event name (case-insensitive)
 - **Group rides**: the category letter is the route (2027: A long, B standard, C short), so only the stage's `option_letter` counts
 - **Races**: the category letter is the rider's ability, so it says nothing about the route
 - **2027**: Races are excluded from every stage (only group rides count)
@@ -173,29 +178,24 @@ s3://kwcc-tdz-2026-data-prod/results/
 
 ### Manual Entry Format
 
-Create a JSON file matching the StageResult model:
+Create a JSON list. Only `rider_id` and `raw_time_seconds` are needed for a rider in `riders.json`:
 
 ```json
 [
   {
-    "rider_name": "Laura McMullen",
     "rider_id": "12345",
-    "stage_number": "3",
-    "race_group": "B",
-    "handicap_group": "B3",
     "raw_time_seconds": 2850,
-    "handicap_seconds": 240,
-    "penalty_seconds": 0,
-    "penalty_reason": "",
-    "raw_position": 1,
-    "is_provisional": false,
+    "penalty_seconds": 60,
+    "penalty_reason": "Monday 17:00 UTC event",
     "event_id": "manual:strava:123456",
-    "timestamp": "2027-01-19T17:00:00Z",
-    "guest": false,
-    "gender": "F"
+    "timestamp": "2027-01-18T17:00:00Z"
   }
 ]
 ```
+
+- The rider's name, group, handicap, guest status and gender come from `riders.json`. For a rider not in it, also give `rider_name` and `handicap_group`, and `gender` and `guest` if they apply
+- Enter any penalty yourself. It is not worked out from `timestamp`
+- An entry that cannot be used is left out. The website is still updated, then the processor fails with the file and entry number, which raises the alarm
 
 ### Adding a Manual Result
 
@@ -210,7 +210,7 @@ AWS_PROFILE=personal aws lambda invoke --region eu-west-1 \
   --function-name kwcc-tdz-results-processor-prod --payload '{}' /tmp/output.json
 ```
 
-Manual results take precedence over automatic results for the same rider_id.
+Manual results take precedence over automatic results for the same rider_id, whichever group file they are in.
 
 ## Dynamic Event Discovery
 

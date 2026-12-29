@@ -7,6 +7,10 @@ from pydantic import BaseModel, Field, computed_field
 
 from src.models.penalty import PenaltyEvent
 
+# Keep fetching a stage for this long after it closes, so that results from its
+# last events are not lost
+CAPTURE_GRACE = timedelta(hours=24)
+
 
 class Course(BaseModel):
     """A course within a Tour de Zwift stage."""
@@ -62,7 +66,7 @@ class Course(BaseModel):
         """
         Determine if an event is a Race (vs Ride).
 
-        Races have "race" as a standalone word in their name (case insensitive).
+        Races have "race", "races" or "racing" in their name (case insensitive).
         Group Rides are on the hour and are the intended events.
 
         Args:
@@ -78,10 +82,10 @@ class Course(BaseModel):
         if not name:
             return False
 
-        # Use word boundary regex to match "race" as a standalone word
+        # Use word boundary regex to match whole words only
         # This automatically excludes "trace", "brace", etc.
         # \b = word boundary, re.IGNORECASE = case insensitive
-        return bool(re.search(r"\brace\b", name, re.IGNORECASE))
+        return bool(re.search(r"\brac(e|es|ing)\b", name, re.IGNORECASE))
 
     def accepts_event(self, event_id: str, event_name: str | None = None) -> bool:
         """
@@ -148,7 +152,9 @@ class Stage(BaseModel):
     )
     # Use datetime for precise stage boundaries (events start/end at specific times)
     start_datetime: datetime = Field(..., description="First event start time (UTC)")
-    end_datetime: datetime = Field(..., description="Last event end time (UTC)")
+    end_datetime: datetime = Field(
+        ..., description="When the stage closes (UTC). A ride starting then is too late"
+    )
     # Event name patterns for discovery (e.g., ["stage 3"] for both 3.1 and 3.2)
     event_search_patterns: list[str] = Field(
         default_factory=list,
@@ -167,13 +173,18 @@ class Stage(BaseModel):
     def is_active(self) -> bool:
         """Check if stage is currently active."""
         now = datetime.now(UTC)
-        return self.start_datetime <= now <= self.end_datetime
+        return self.start_datetime <= now < self.end_datetime
 
     @property
     def is_complete(self) -> bool:
         """Check if stage has ended."""
         now = datetime.now(UTC)
-        return now > self.end_datetime
+        return now >= self.end_datetime
+
+    @property
+    def is_final(self) -> bool:
+        """Check if the stage has closed and its last results are captured."""
+        return datetime.now(UTC) > self.end_datetime + CAPTURE_GRACE
 
     @property
     def is_upcoming(self) -> bool:
@@ -321,10 +332,6 @@ DEFAULT_COURSE_PENALTY_EVENTS: list[PenaltyEvent] = [
 STAGE_ORDER: list[str] = ["1a", "1b", "2", "3", "4", "5", "6"]
 TOTAL_STAGES: int = 7
 
-# Keep fetching a stage for this long after it closes, so that results from its
-# last events are not lost
-CAPTURE_GRACE = timedelta(hours=24)
-
 
 def _stage_2027(
     number: str,
@@ -359,7 +366,7 @@ def _stage_2027(
             )
         ],
         start_datetime=start,
-        end_datetime=start + timedelta(days=7) - timedelta(minutes=1),
+        end_datetime=start + timedelta(days=7),
         event_search_patterns=[f"stage {zwift_stage}"],
     )
 
@@ -490,8 +497,7 @@ class TourConfig(BaseModel):
     @property
     def is_final(self) -> bool:
         """Check if every stage has closed and its last results are captured."""
-        now = datetime.now(UTC)
-        return all(now > s.end_datetime + CAPTURE_GRACE for s in self.stages)
+        return all(s.is_final for s in self.stages)
 
     @property
     def completed_stages(self) -> list[Stage]:

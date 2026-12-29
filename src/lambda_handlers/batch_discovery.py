@@ -232,8 +232,8 @@ def process_and_generate_website(
                     client,
                     current_stage.number,
                     stage_route,
-                    current_stage.start_datetime.date(),
-                    current_stage.end_datetime.date(),
+                    current_stage.start_datetime,
+                    current_stage.end_datetime,
                     preloaded_events=events_list,
                     event_search_patterns=current_stage.event_search_patterns,
                 )
@@ -307,14 +307,13 @@ def process_and_generate_website(
             save_results_to_s3(bucket, current_stage.number, "A", group_a, tour_id)
             save_results_to_s3(bucket, current_stage.number, "B", group_b, tour_id)
 
-            if uncategorized:
-                save_results_to_s3(
-                    bucket,
-                    current_stage.number,
-                    "uncategorized",
-                    uncategorized,
-                    tour_id,
-                )
+            save_results_to_s3(
+                bucket,
+                current_stage.number,
+                "uncategorized",
+                uncategorized,
+                tour_id,
+            )
 
             processed_stages.append(current_stage.number)
             total_results += len(race_results)

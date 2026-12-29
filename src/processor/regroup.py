@@ -1,0 +1,95 @@
+"""Apply the current rider list to stored results."""
+
+from collections.abc import Iterable
+from typing import Any
+
+from src.models.result import StageResult
+from src.models.rider import Rider, RiderRegistry
+from src.processor.ranking import rank_by_time
+
+
+def split_and_rank(
+    results: list[StageResult],
+) -> tuple[list[StageResult], list[StageResult], list[StageResult]]:
+    """Split into Group A, Group B and uncategorised, each ranked by stage time."""
+    group_a, group_b, uncategorized = (
+        rank_by_time(
+            [r for r in results if r.race_group == group],
+            lambda r: r.stage_time_seconds,
+        )
+        for group in ("A", "B", None)
+    )
+    return group_a, group_b, uncategorized
+
+
+def apply_registry(
+    results: Iterable[StageResult], registry: RiderRegistry
+) -> list[StageResult]:
+    """
+    Update each result with the rider's current details.
+
+    Stored results hold the group and handicap from when they were fetched. If
+    these then change, every stage must use the new ones. Otherwise the rider
+    would be in both groups. Raw times and penalties do not change. Results for
+    riders who are not in the list are returned as they are.
+    """
+    updated = []
+    for result in results:
+        rider = registry.get_by_zwiftpower_id(result.rider_id)
+        updated.append(
+            result.model_copy(update=_rider_fields(rider)) if rider else result
+        )
+    return updated
+
+
+def parse_manual_result(
+    entry: dict[str, Any], stage: str, registry: RiderRegistry | None
+) -> StageResult:
+    """
+    Read a manual result entered by hand.
+
+    Only the rider ID and raw time are needed for a rider in the list. The group
+    and handicap come from the list, or else from the entry's handicap group.
+
+    Raises:
+        ValueError: If the entry is not usable
+    """
+    if not isinstance(entry, dict):
+        raise ValueError(f"Not a result: {entry!r}")
+    rider_id = str(entry.get("rider_id") or "").strip()
+    raw_time = int(entry.get("raw_time_seconds") or 0)
+    if not rider_id or raw_time <= 0:
+        raise ValueError("rider_id and raw_time_seconds are required")
+
+    rider = registry.get_by_zwiftpower_id(rider_id) if registry else None
+    if rider is None:
+        rider = Rider(
+            name=entry.get("rider_name") or rider_id,
+            zwiftpower_id=rider_id,
+            handicap_group=entry.get("handicap_group"),
+            guest=bool(entry.get("guest")),
+            gender=entry.get("gender") or None,
+        )
+
+    return StageResult(
+        rider_id=rider_id,
+        stage_number=stage,
+        raw_time_seconds=raw_time,
+        raw_position=entry.get("raw_position") or 1,
+        penalty_seconds=entry.get("penalty_seconds") or 0,
+        penalty_reason=entry.get("penalty_reason") or "",
+        event_id=str(entry.get("event_id") or ""),
+        timestamp=entry.get("timestamp") or None,
+        **_rider_fields(rider),
+    )
+
+
+def _rider_fields(rider: Rider) -> dict[str, Any]:
+    return {
+        "rider_name": rider.name,
+        "race_group": rider.race_group,
+        "handicap_group": rider.handicap_group,
+        "handicap_seconds": rider.handicap_seconds,
+        "guest": rider.guest,
+        "gender": rider.gender,
+    }

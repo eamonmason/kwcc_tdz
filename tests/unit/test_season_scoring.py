@@ -1,0 +1,352 @@
+"""Tests from ZwiftPower results to the published tables, worked out by hand."""
+
+import json
+import re
+
+import pytest
+
+from src.models.tour import TourConfig
+from tests.unit.conftest import table_rows, utc
+
+RIDE = "Stage 1 - Tour De Zwift 2027"
+RIDE_2 = "Stage 2 - Tour De Zwift 2027"
+TUESDAY = utc(2027, 1, 5, 19)
+# A closed stage is still fetched for 24 hours
+STAGE_1_CLOSED = (2027, 1, 11, 20, 5)
+STAGE_2_CLOSED = (2027, 1, 18, 20, 5)
+
+
+def riders(**groups):
+    """Build a rider list from name="B1", "B1 F" or "B1 F guest"."""
+    listed = []
+    for name, text in groups.items():
+        group, *rest = text.split()
+        listed.append(
+            {
+                "name": name,
+                "zwiftpower_id": name,
+                "handicap_group": None if group == "-" else group,
+                "gender": "F" if "F" in rest else "M",
+                "guest": "guest" in rest,
+            }
+        )
+    return {"riders": listed}
+
+
+def test_full_stage_1(season):
+    season.set_riders(
+        riders(Ann="A1 F", Bo="A2", Cy="A3", Gus="A3 M guest", Di="B1 F", Ed="B4")
+    )
+    season.zp.add(
+        "10",
+        RIDE,
+        utc(2027, 1, 4, 17),
+        ("Ann", "B", 3000),
+        ("Bo", "B", 3100),
+        ("Di", "B", 3500),
+    )
+    season.zp.add(
+        "11",
+        RIDE,
+        TUESDAY,
+        ("Ann", "B", 3010),
+        ("Cy", "B", 3661),
+        ("Ed", "B", 3590),
+        ("Gus", "B", 4000),
+    )
+    season.zp.add(
+        "12",
+        RIDE,
+        utc(2027, 1, 6, 19),
+        ("Ann", "C", 1700),
+        ("Bo", "C", 1650),
+        ("Di", "C", 1900),
+        ("Ed", "C", 1960),
+    )
+    season.run(*STAGE_1_CLOSED)
+
+    # Ann's fastest raw time was on Monday, so she takes that penalty
+    assert season.stage_table("1a", "group-a") == {
+        "Ann *": ("1", "51:00", "-"),
+        "Bo *": ("2", "52:40", "+1:40"),
+        "Cy": ("3", "1:01:01", "+10:01"),
+        "Gus Guest": ("4", "1:06:40", "+15:40"),
+    }
+    assert season.stage_table("1a", "women-results") == {
+        "Ann *": ("1", "51:00", "-"),
+        "Di *": ("2", "59:20", "+8:20"),
+    }
+    # Di is second in Group B, and that is not changed by the women's table
+    assert season.stage_table("1a", "group-b") == {
+        "Di *": ("1", "59:20", "-"),
+        "Ed": ("2", "59:50", "+0:30"),
+    }
+    # Cy and Gus missed 1b, so take Ann's 28:20
+    assert season.gc_table("1b", "group-a") == {
+        "Bo": ("1", "1:25:10", "-"),
+        "Ann": ("2", "1:29:20", "+4:10"),
+        "Cy": ("3", "1:29:21", "+4:11"),
+        "Gus Guest": ("4", "1:35:00", "+9:50"),
+    }
+    assert season.gc_table("1b", "group-b") == {
+        "Ed": ("1", "1:32:30", "-"),
+        "Di": ("2", "1:46:00", "+13:30"),
+    }
+    assert season.gc_table("1b", "women-gc") == {
+        "Ann": ("1", "1:29:20", "-"),
+        "Di": ("2", "1:46:00", "+16:40"),
+    }
+    cy = table_rows(season.page("gc.html"), "group-a-stage-1b")[2]
+    assert "DNS 28:20" in cy
+    # The browser ranks by these times
+    times = re.findall(
+        r'data-rider-id="(\w+)"\s+data-time="(\d*)"',
+        season.page("gc.html").split('id="group-a-stage-1b"')[1].split("</section>")[0],
+    )
+    assert dict(times) == {"Bo": "5110", "Ann": "5360", "Cy": "5361", "Gus": "5700"}
+    stage_page = season.page("stage_1a.html")
+    assert 'data-time="3060"' in stage_page
+    assert 'data-time="3000"' not in stage_page
+
+    # Home page: after 1a Ann led Bo by group total 1:01:00 to 57:40
+    home = season.page("index.html")
+    assert "Gus (guest)" in home
+    assert "1:25:10" in home
+
+
+def test_open_stage_lists_riders_who_have_yet_to_ride(season):
+    season.set_riders(riders(X="A1", Y="A3"))
+    season.zp.add("10", RIDE, TUESDAY, ("X", "B", 3000), ("Y", "B", 2900))
+    season.run(*STAGE_1_CLOSED)
+    season.zp.add("11", RIDE_2, utc(2027, 1, 12, 19), ("X", "B", 2300))
+    season.run(2027, 1, 12, 20, 5)
+    assert season.gc_table("2", "group-a") == {
+        "X": ("1", "1:38:20", "-"),
+        "Y": ("To ride", "-", "-"),
+    }
+    season.run(*STAGE_2_CLOSED)
+    assert season.gc_table("2", "group-a") == {
+        "Y": ("1", "1:26:40", "-"),
+        "X": ("2", "1:38:20", "+11:40"),
+    }
+
+
+def test_home_page_shows_position_changes(season):
+    season.set_riders(riders(X="A3", Y="A3"))
+    season.zp.add("10", RIDE, TUESDAY, ("X", "B", 3000), ("Y", "B", 3100))
+    season.zp.add("11", RIDE, utc(2027, 1, 6, 19), ("X", "C", 1900), ("Y", "C", 1700))
+    season.run(*STAGE_1_CLOSED)
+    home = " ".join(season.page("index.html").split())
+    first, second = home.index("1:20:00"), home.index("1:21:40")
+    up, down = home.index("&#8593;1"), home.index("&#8595;1")
+    assert up < first < down < second
+
+
+class TestRiderListChanges:
+    """Results are stored with the group at the time. The list can then change."""
+
+    def _season(self, season, before, after, *second):
+        season.set_riders(before)
+        season.zp.add("10", RIDE, TUESDAY, ("Pat", "B", 3000), ("Slow", "B", 4000))
+        season.run(*STAGE_1_CLOSED)
+        season.set_riders(after)
+        season.zp.add("11", RIDE_2, utc(2027, 1, 13, 19), *second)
+        season.run(*STAGE_2_CLOSED)
+
+    def test_change_of_group(self, season):
+        self._season(
+            season,
+            riders(Pat="A3 F", Slow="A3"),
+            riders(Pat="B1 F", Slow="A3"),
+            ("Pat", "B", 2900),
+        )
+        # 3000 + 2900 + 900
+        assert season.gc_table("2", "group-b") == {"Pat": ("1", "1:53:20", "-")}
+        assert season.gc_table("2", "women-gc") == {"Pat": ("1", "1:53:20", "-")}
+        assert "Pat" not in season.gc_table("2", "group-a")
+        assert "Pat" not in season.stage_table("1a", "group-a")
+        assert season.stage_table("1a", "group-b") == {"Pat": ("1", "50:00", "-")}
+
+    def test_change_of_handicap_when_the_next_stage_is_missed(self, season):
+        self._season(
+            season,
+            riders(Pat="B2", Slow="B4"),
+            riders(Pat="B3", Slow="B4"),
+            ("Slow", "B", 3000),
+        )
+        # 3000 + 3000 + 240
+        assert season.gc_table("2", "group-b")["Pat"] == ("1", "1:44:00", "-")
+
+    def test_group_given_after_the_first_stage(self, season):
+        self._season(
+            season,
+            riders(Pat="-", Slow="B4"),
+            riders(Pat="B4", Slow="B4"),
+            ("Pat", "B", 3000),
+        )
+        assert season.gc_table("2", "group-b")["Pat"] == ("1", "1:40:00", "-")
+
+    def test_rider_taken_off_the_list(self, season):
+        self._season(
+            season,
+            riders(Pat="B4", Slow="B4"),
+            riders(Slow="B4"),
+            ("Slow", "B", 3000),
+        )
+        assert list(season.gc_table("2", "group-b")) == ["Slow"]
+
+    def test_change_while_the_stage_is_open(self, season):
+        season.zp.add("10", RIDE, TUESDAY, ("Pat", "B", 3000))
+        season.set_riders(riders(Pat="A3"))
+        season.run(2027, 1, 5, 20, 5)
+        season.set_riders(riders(Pat="B4"))
+        season.run(2027, 1, 5, 20, 20)
+        assert season.get("results/tdz-2027/stage_1a_group_A.json") == []
+        assert len(season.get("results/tdz-2027/stage_1a_group_B.json")) == 1
+
+
+class TestManualResults:
+    def _add(self, season, group, *entries, stage="1a"):
+        season.put(f"results/manual/tdz-2027/stage_{stage}_group_{group}.json", entries)
+
+    @pytest.mark.parametrize(
+        ("table", "handicap"),
+        [("group-a", "A3"), ("group-b", "B4")],
+    )
+    @pytest.mark.parametrize("file", ["A", "B", "uncategorized"])
+    def test_ranked_with_the_others(self, season, table, handicap, file):
+        """The rider list decides the group, whichever file the result is in."""
+        season.set_riders(riders(Pat=handicap, Lee=handicap))
+        season.zp.add("10", RIDE, TUESDAY, ("Pat", "B", 3000))
+        season.run(2027, 1, 5, 20, 5)
+        self._add(season, file, {"rider_id": "Lee", "raw_time_seconds": 2900})
+        season.publish()
+        assert season.stage_table("1a", table) == {
+            "Lee": ("1", "48:20", "-"),
+            "Pat": ("2", "50:00", "+1:40"),
+        }
+
+    def test_replaces_the_automatic_result(self, season):
+        season.set_riders(riders(Pat="B3"))
+        season.zp.add("10", RIDE, TUESDAY, ("Pat", "B", 3000))
+        season.run(2027, 1, 5, 20, 5)
+        # A wrong handicap in the entry is not used
+        entry = {"rider_id": "Pat", "raw_time_seconds": 3100, "handicap_seconds": 0}
+        self._add(season, "A", entry | {"handicap_group": "A3"})
+        season.publish()
+        assert season.stage_table("1a", "group-a") == {}
+        assert season.stage_table("1a", "group-b") == {"Pat": ("1", "51:40", "-")}
+        # 3100 + 240
+        assert season.gc_table("1a", "group-b") == {"Pat": ("1", "55:40", "-")}
+
+    def test_unusable_entry_is_reported_but_the_site_is_updated(self, season):
+        season.set_riders(riders(Pat="B4", Lee="B4"))
+        season.zp.add("10", RIDE, TUESDAY, ("Pat", "B", 3000))
+        season.run(2027, 1, 5, 20, 5)
+        self._add(
+            season,
+            "B",
+            {"rider_id": "Lee", "raw_time_seconds": 2900},
+            {"rider_id": "Pat"},
+        )
+        with pytest.raises(ValueError, match=r"group_B\.json entry 2"):
+            season.publish()
+        assert list(season.stage_table("1a", "group-b")) == ["Lee", "Pat"]
+
+
+class TestStageTimes:
+    def test_stored_results_are_provisional_until_the_last_fetch(self, season):
+        season.set_riders(riders(Pat="B4"))
+        season.zp.add("10", RIDE, TUESDAY, ("Pat", "B", 3000))
+        season.run(*STAGE_1_CLOSED)
+        (stored,) = season.get("results/tdz-2027/stage_1a_group_B.json")
+        assert stored["is_provisional"] is True
+
+    def test_window_runs_from_monday_4pm_to_monday_4pm(self, season):
+        names = ["Early", "First", "Last", "Late"]
+        season.set_riders(riders(**dict.fromkeys(names, "B4")))
+        starts = [
+            utc(2027, 1, 4, 15, 59),
+            utc(2027, 1, 4, 16),
+            utc(2027, 1, 11, 15, 59),
+            utc(2027, 1, 11, 16),
+        ]
+        for i, (name, start) in enumerate(zip(names, starts, strict=True)):
+            season.zp.add(str(10 + i), RIDE, start, (name, "B", 3000))
+        season.run(2027, 1, 11, 20, 5)
+        assert sorted(season.results("1a")) == ["First", "Last"]
+
+    def test_make_up_week_does_not_count(self, season):
+        season.set_riders(riders(Pat="B4"))
+        name = "Stage 6 - Tour De Zwift 2027"
+        season.zp.add("10", name, utc(2027, 2, 15, 17), ("Pat", "A", 3000))
+        season.run(2027, 2, 15, 20, 5)
+        assert season.results("6") == {}
+
+    def test_status_changes_at_the_right_time(self, season):
+        def status(*when):
+            season.run(*when)
+            tour = TourConfig()
+            stage = tour.get_stage("6")
+            return stage.is_active, stage.is_complete, tour.is_final
+
+        assert status(2027, 2, 8, 15, 59) == (False, False, False)
+        assert status(2027, 2, 8, 16) == (True, False, False)
+        assert status(2027, 2, 15, 15, 59) == (True, False, False)
+        assert status(2027, 2, 15, 16) == (False, True, False)
+        assert status(2027, 2, 16, 15, 59) == (False, True, False)
+        assert "PROVISIONAL" in season.page("gc.html").split("<script>")[0]
+        assert status(2027, 2, 16, 16, 1) == (False, True, True)
+        assert "Final results (unofficial)" in season.page("index.html")
+        assert "PROVISIONAL</span>" not in season.page("gc.html").split("<script>")[0]
+
+
+class TestRemovedResults:
+    def test_disqualified_rider_is_removed(self, season):
+        season.set_riders(riders(Pat="B4"))
+        season.zp.add("10", RIDE, TUESDAY, ("Pat", "B", 3000), ("Other", "B", 3100))
+        season.run(2027, 1, 5, 20, 5)
+        season.zp.add("10", RIDE, TUESDAY, ("Other", "B", 3100))
+        season.run(2027, 1, 5, 20, 20)
+        assert season.results("1a") == {}
+
+    def test_failed_feed_does_not_remove_anyone(self, season):
+        season.set_riders(riders(Pat="B4"))
+        season.zp.add("10", RIDE, TUESDAY, ("Pat", "B", 3000))
+        season.run(2027, 1, 5, 20, 5)
+        season.delete("raw/results/tdz-2027/10.json")
+        season.zp.results_available = False
+        with pytest.raises(RuntimeError, match="No event results"):
+            season.run(2027, 1, 5, 20, 20)
+        assert season.results("1a") == {"Pat": (3000, 0)}
+
+    def test_empty_feed_does_not_remove_everyone(self, season):
+        season.set_riders(riders(Pat="B4"))
+        season.zp.add("10", RIDE, TUESDAY, ("Pat", "B", 3000))
+        season.run(2027, 1, 5, 20, 5)
+        season.zp.add("10", RIDE, TUESDAY)
+        season.run(2027, 1, 5, 20, 20)
+        assert season.results("1a") == {"Pat": (3000, 0)}
+
+
+def test_statistics_count_one_event_in_two_stages(season):
+    season.set_riders(riders(P="B4", Q="B4", R="A3"))
+    season.zp.add("10", RIDE, TUESDAY, ("P", "B", 3000), ("Q", "C", 1700))
+    season.zp.add("11", RIDE, utc(2027, 1, 6, 19), ("R", "C", 1650), ("P", "C", 1800))
+    season.run(2027, 1, 6, 20, 5)
+    page = season.page("stats.html")
+    figures = dict(re.findall(r'id="([\w-]+)">(\d+)<', page))
+    assert figures == {
+        "total-participants": "4",
+        "unique-riders": "3",
+        "total-events": "2",
+        "stages-completed": "2",
+    }
+    events = json.loads(re.search(r"const eventData = (.*);", page)[1])
+    found = {(e["stage"], e["day"], e["time_slot"], e["count"]) for e in events}
+    assert found == {
+        ("1a", "Tue", "19:00", 1),
+        ("1b", "Tue", "19:00", 1),
+        ("1b", "Wed", "19:00", 2),
+    }
+    assert '<option value="1b">' in page

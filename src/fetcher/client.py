@@ -363,4 +363,7 @@ class ZwiftPowerClient:
         self.results_fetched += 1
         if cache and results:
             cache.save(event_id, results)
+        elif cache:
+            # An event does not lose all its riders, so do not trust an empty list
+            return cache.get_last_known(event_id) or []
         return results

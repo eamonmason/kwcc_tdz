@@ -11,7 +11,7 @@ class GCStanding(BaseModel):
     rider_name: str = Field(..., description="Rider display name")
     rider_id: str = Field(..., description="ZwiftPower user ID")
     race_group: str = Field(..., pattern=r"^([AB]|Women)$")
-    handicap_group: str = Field(..., pattern=r"^[AB][1-4]$")
+    handicap_group: str = Field(..., pattern=r"^(A[1-3]|B[1-4])$")
     total_adjusted_time_seconds: int = Field(..., ge=0)
     stages_completed: int = Field(..., ge=0, le=7)
     stage_times: dict[str, int] = Field(

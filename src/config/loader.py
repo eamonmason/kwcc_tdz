@@ -31,7 +31,7 @@ def load_riders_from_csv(csv_path: str | Path) -> RiderRegistry:
 
     riders: list[Rider] = []
 
-    with csv_path.open(encoding="utf-8") as f:
+    with csv_path.open(encoding="utf-8-sig") as f:
         reader = csv.DictReader(f)
 
         for row in reader:

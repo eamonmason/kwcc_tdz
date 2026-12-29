@@ -16,8 +16,9 @@ from src.fetcher.events import (
 )
 from src.fetcher.exceptions import ZwiftPowerEventNotFoundError
 from src.models import DEFAULT_PENALTY_CONFIG, RiderRegistry
+from src.models.penalty import as_utc
 from src.models.tour import Stage, TourConfig
-from src.persistence import EventResultsCache, RawEventStore
+from src.persistence import EventResultsCache, RawEventStore, load_rider_registry
 from src.processor import process_stage_results
 
 # Maximum days to search for events in ZwiftPower API
@@ -48,17 +49,6 @@ def get_zwiftpower_credentials() -> tuple[str, str]:
     return secret.get("username", ""), secret.get("password", "")
 
 
-def load_riders_from_s3(bucket: str, key: str) -> RiderRegistry | None:
-    """Load rider registry from S3."""
-    try:
-        response = s3_client.get_object(Bucket=bucket, Key=key)
-        data = json.loads(response["Body"].read().decode("utf-8"))
-        return RiderRegistry.model_validate(data)
-    except s3_client.exceptions.NoSuchKey:
-        logger.warning(f"Riders file not found: s3://{bucket}/{key}")
-        return None
-
-
 def load_event_ids_from_s3(bucket: str, key: str):
     """Load manually configured event IDs for a tour from S3."""
     try:
@@ -77,7 +67,7 @@ def load_event_timestamps_from_s3(bucket: str, key: str):
         response = s3_client.get_object(Bucket=bucket, Key=key)
         data = json.loads(response["Body"].read().decode("utf-8"))
         # Convert string timestamps to datetime objects
-        return {k: datetime.fromisoformat(v) for k, v in data.items()}
+        return {k: as_utc(datetime.fromisoformat(v)) for k, v in data.items()}
     except s3_client.exceptions.NoSuchKey:
         logger.warning(f"Event timestamps file not found: s3://{bucket}/{key}")
         return {}
@@ -151,8 +141,8 @@ def find_stage_event_ids(
             client,
             stage.number,
             stage.display_route,
-            stage.start_datetime.date(),
-            stage.end_datetime.date(),
+            stage.start_datetime,
+            stage.end_datetime,
             preloaded_events=events_list,
             event_search_patterns=stage.event_search_patterns,
         )
@@ -211,6 +201,11 @@ def process_single_stage(
 
     fetch_missing_event_names(client, stage_event_ids, event_names)
 
+    for event_id in stage_event_ids:
+        if event_id not in event_timestamps:
+            logger.warning(f"No start time for event {event_id}: no penalty applied")
+
+    failures_before = client.results_failed
     course = stage.primary_course
     race_results = fetch_stage_results(
         client,
@@ -224,14 +219,17 @@ def process_single_stage(
     )
     logger.info(f"Fetched {len(race_results)} results for Stage {stage.number}")
 
-    if not race_results:
+    # With no results, only clear the stored ones if that is really the answer
+    if not race_results and (
+        not rider_registry.riders or client.results_failed > failures_before
+    ):
         return 0
 
     group_a, group_b, uncategorized = process_stage_results(
         race_results,
         rider_registry,
         stage.number,
-        is_provisional=not stage.is_complete,
+        is_provisional=not stage.is_final,
         penalty_config=DEFAULT_PENALTY_CONFIG,
         stage=stage,
     )
@@ -324,8 +322,8 @@ def handler(event, context):  # noqa: ARG001
                 }
 
             # Config is per tour: another year's riders or events must not be used
-            rider_registry = load_riders_from_s3(
-                data_bucket, f"{config_prefix}/riders.json"
+            rider_registry = load_rider_registry(
+                s3_client, data_bucket, f"{config_prefix}/riders.json"
             )
             if rider_registry is None:
                 # Still capture events, so they are scored once riders are added

@@ -2,7 +2,7 @@
 
 import logging
 import re
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime
 
 from src.fetcher.client import ZwiftPowerClient
 from src.fetcher.exceptions import ZwiftPowerEventNotFoundError
@@ -270,8 +270,8 @@ def find_tdz_race_events(
     client: ZwiftPowerClient,
     stage_number: int,
     route_name: str,
-    start_date: date,
-    end_date: date,
+    start: datetime,
+    end: datetime,
 ) -> list[str]:
     """
     Find Tour de Zwift race event IDs for a specific stage.
@@ -280,8 +280,8 @@ def find_tdz_race_events(
         client: ZwiftPower client
         stage_number: Stage number (1-6)
         route_name: Expected route name
-        start_date: Stage start date
-        end_date: Stage end date
+        start: When the stage opens
+        end: When the stage closes. An event starting then is too late
 
     Returns:
         List of event IDs
@@ -290,7 +290,7 @@ def find_tdz_race_events(
         ZwiftPowerEventNotFoundError: If no events found
     """
     events_with_ts = find_tdz_race_events_with_timestamps(
-        client, stage_number, route_name, start_date, end_date
+        client, stage_number, route_name, start, end
     )
     return [eid for eid, _ in events_with_ts]
 
@@ -299,8 +299,8 @@ def find_tdz_race_events_with_timestamps(
     client: ZwiftPowerClient,
     stage_number: str,
     route_name: str,
-    start_date: date,
-    end_date: date,
+    start: datetime,
+    end: datetime,
     preloaded_events: list[dict] | None = None,
     event_search_patterns: list[str] | None = None,
 ) -> list[tuple[str, datetime | None]]:
@@ -315,8 +315,8 @@ def find_tdz_race_events_with_timestamps(
         client: ZwiftPower client
         stage_number: Stage number (e.g., '1', '3.1', '3.2')
         route_name: Expected route name
-        start_date: Stage start date
-        end_date: Stage end date
+        start: When the stage opens
+        end: When the stage closes. An event starting then is too late
         preloaded_events: Optional list of pre-loaded events to use instead of
             fetching from API. This enables the ELT pattern where events are
             accumulated in S3 and passed in rather than always re-fetched.
@@ -330,7 +330,7 @@ def find_tdz_race_events_with_timestamps(
     """
     logger.info(
         f"Searching for TdZ Stage {stage_number} ({route_name}) "
-        f"events between {start_date} and {end_date}"
+        f"events between {start} and {end}"
     )
 
     # Use pre-loaded events if provided (ELT pattern)
@@ -339,7 +339,7 @@ def find_tdz_race_events_with_timestamps(
         events = preloaded_events
     else:
         # Calculate days to look back
-        days_since_start = (date.today() - start_date).days + 1
+        days_since_start = (datetime.now(UTC) - start).days + 1
         days_to_search = min(max(days_since_start, 7), 14)
 
         # Search using the API (uses cached events list)
@@ -354,7 +354,9 @@ def find_tdz_race_events_with_timestamps(
         if not events:
             # Fall back to HTML search
             logger.info("API search found no events, trying HTML search")
-            events = search_events_html(client, "Tour de Zwift", start_date, end_date)
+            events = search_events_html(
+                client, "Tour de Zwift", start.date(), end.date()
+            )
 
     # Filter for events matching this stage
     events_with_timestamps: list[tuple[str, datetime | None]] = []
@@ -375,7 +377,7 @@ def find_tdz_race_events_with_timestamps(
 
     # Events outside the stage window are never candidates. Stage names repeat
     # every year, so without this last year's "Stage 1" would be picked up.
-    events = _filter_to_window(events, start_date, end_date)
+    events = _filter_to_window(events, start, end)
 
     for event in events:
         event_name = event.get("name", "").lower()
@@ -485,20 +487,16 @@ def find_tdz_race_events_with_timestamps(
     return events_with_timestamps
 
 
-def _filter_to_window(
-    events: list[dict], start_date: date, end_date: date
-) -> list[dict]:
-    """Drop events whose known start time is outside the stage dates (UTC).
+def _filter_to_window(events: list[dict], start: datetime, end: datetime) -> list[dict]:
+    """Drop events whose known start time is outside the stage.
 
     Events without a timestamp are kept, because their date is unknown.
     """
-    start_ts = datetime.combine(start_date, time.min, tzinfo=UTC).timestamp()
-    end_ts = datetime.combine(end_date, time.max, tzinfo=UTC).timestamp()
-
     return [
         e
         for e in events
-        if not e.get("timestamp") or start_ts <= e["timestamp"] <= end_ts
+        if not e.get("timestamp")
+        or start.timestamp() <= e["timestamp"] < end.timestamp()
     ]
 
 

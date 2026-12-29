@@ -19,8 +19,10 @@ class RaceResult(BaseModel):
     event_name: str = Field(default="", description="Event name from ZwiftPower")
     raw_time_seconds: int = Field(..., ge=0, description="Finish time in seconds")
     finish_position: int = Field(..., ge=1, description="Position in race")
-    timestamp: datetime = Field(..., description="Race completion timestamp")
-    category: str = Field(default="C", description="Race category")
+    timestamp: datetime | None = Field(
+        default=None, description="Event start time, or None if not known"
+    )
+    category: str = Field(default="", description="Race category")
     power_avg: float | None = Field(default=None, description="Average power (watts)")
     power_20min: float | None = Field(default=None, description="20-min power (watts)")
     heart_rate_avg: int | None = Field(default=None, description="Average heart rate")
@@ -43,7 +45,7 @@ class StageResult(BaseModel):
         description="Stage number (e.g., '1', '3.1', '3.2')",
     )
     race_group: str | None = Field(default=None, pattern=r"^[AB]$")
-    handicap_group: str | None = Field(default=None, pattern=r"^[AB][1-4]$")
+    handicap_group: str | None = Field(default=None, pattern=r"^(A[1-3]|B[1-4])$")
     raw_time_seconds: int = Field(..., ge=0)
     handicap_seconds: int = Field(..., ge=0)
     penalty_seconds: int = Field(default=0, ge=0, description="Event penalty time")

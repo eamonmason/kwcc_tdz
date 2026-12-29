@@ -181,7 +181,7 @@
     <label for="stage-select">Filter by Stage:</label>
     <select id="stage-select">
         <option value="all" selected>All Stages</option>
-        {% for stage_num in range(1, 7) %}
+        {% for stage_num in stage_order %}
         <option value="{{ stage_num }}">Stage {{ stage_num }}</option>
         {% endfor %}
     </select>
@@ -218,14 +218,11 @@
 const eventData = {{ event_data | tojson }};
 
 // Stage colors for the chart
-const stageColors = {
-    1: { bg: 'rgba(255, 99, 132, 0.8)', border: 'rgb(255, 99, 132)' },
-    2: { bg: 'rgba(54, 162, 235, 0.8)', border: 'rgb(54, 162, 235)' },
-    3: { bg: 'rgba(255, 206, 86, 0.8)', border: 'rgb(255, 206, 86)' },
-    4: { bg: 'rgba(75, 192, 192, 0.8)', border: 'rgb(75, 192, 192)' },
-    5: { bg: 'rgba(153, 102, 255, 0.8)', border: 'rgb(153, 102, 255)' },
-    6: { bg: 'rgba(255, 159, 64, 0.8)', border: 'rgb(255, 159, 64)' }
-};
+const stageOrder = {{ stage_order | tojson }};
+const stageRgb = [
+    '255, 99, 132', '201, 76, 160', '54, 162, 235', '255, 206, 86',
+    '75, 192, 192', '153, 102, 255', '255, 159, 64'
+];
 
 const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const dayOrder = { 'Mon': 0, 'Tue': 1, 'Wed': 2, 'Thu': 3, 'Fri': 4, 'Sat': 5, 'Sun': 6 };
@@ -239,7 +236,7 @@ function buildChartData(stageFilter) {
     const timeSlots = new Set();
 
     for (const event of eventData) {
-        if (stageFilter !== 'all' && event.stage !== parseInt(stageFilter)) {
+        if (stageFilter !== 'all' && event.stage !== stageFilter) {
             continue;
         }
 
@@ -267,7 +264,7 @@ function buildChartData(stageFilter) {
 
     // For stacked bar chart, we need: for each time slot, show participation broken down by stage
     // Group by stage for each day-time combination
-    for (let stage = 1; stage <= 6; stage++) {
+    for (const [index, stage] of stageOrder.entries()) {
         const stageData = [];
         for (const timeSlot of sortedTimeSlots) {
             let total = 0;
@@ -287,8 +284,8 @@ function buildChartData(stageFilter) {
             datasets.push({
                 label: `Stage ${stage}`,
                 data: stageData,
-                backgroundColor: stageColors[stage].bg,
-                borderColor: stageColors[stage].border,
+                backgroundColor: `rgba(${stageRgb[index]}, 0.8)`,
+                borderColor: `rgb(${stageRgb[index]})`,
                 borderWidth: 1
             });
         }
@@ -374,7 +371,7 @@ function updateTimeTable(stageFilter) {
                 // Filter by stage if needed
                 const filteredEvents = stageFilter === 'all'
                     ? events
-                    : events.filter(e => e.stage === parseInt(stageFilter));
+                    : events.filter(e => e.stage === stageFilter);
 
                 if (filteredEvents.length > 0) {
                     // Group by stage
@@ -387,7 +384,7 @@ function updateTimeTable(stageFilter) {
                     }
 
                     const lines = [];
-                    for (const [stage, count] of Object.entries(byStage).sort((a, b) => a[0] - b[0])) {
+                    for (const [stage, count] of Object.entries(byStage).sort((a, b) => stageOrder.indexOf(a[0]) - stageOrder.indexOf(b[0]))) {
                         lines.push(`<span class="event-count">${count}</span> <span class="event-stage">(S${stage})</span>`);
                     }
                     cell.innerHTML = lines.join('<br>');

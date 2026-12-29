@@ -187,8 +187,8 @@ def discover_event_ids(
                 client,
                 stage.number,
                 stage_route,
-                stage.start_date,
-                stage.end_date,
+                stage.start_datetime,
+                stage.end_datetime,
             )
             # Extract IDs and timestamps
             ids = []

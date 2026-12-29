@@ -5,6 +5,7 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from src.models.penalty import as_utc
 from src.models.result import StageResult
 from src.models.standings import GCStandings, TourStandings
 from src.models.tour import STAGE_ORDER, TOTAL_STAGES, TourConfig
@@ -12,7 +13,7 @@ from src.processor.gc_standings import (
     calculate_gc_standings,
     calculate_women_gc_standings,
 )
-from src.processor.handicap import _calculate_positions_and_gaps
+from src.processor.ranking import rank_by_time
 
 
 def create_jinja_env(template_dir: str | Path | None = None) -> Environment:
@@ -324,60 +325,32 @@ class WebsiteGenerator:
         Returns:
             Path to generated file
         """
-        from collections import defaultdict
-
-        # Extract event data from all results
-        event_data = []
-        event_ids_seen = set()
-        all_rider_ids = set()
-
-        day_map = {
-            0: "Mon",
-            1: "Tue",
-            2: "Wed",
-            3: "Thu",
-            4: "Fri",
-            5: "Sat",
-            6: "Sun",
-        }
-
-        for stage_num, (group_a, group_b, uncategorized) in stage_results.items():
-            all_results = group_a + group_b + uncategorized
-
-            # Group results by event_id
-            by_event: dict[str, list[StageResult]] = defaultdict(list)
-            for result in all_results:
+        # Count riders in each event. One event can hold more than one stage
+        events: dict[tuple[str, str], list[StageResult]] = {}
+        all_results: list[StageResult] = []
+        for stage_num, groups in stage_results.items():
+            for result in (r for group in groups for r in group):
+                all_results.append(result)
                 if result.event_id and result.timestamp:
-                    by_event[result.event_id].append(result)
-                    all_rider_ids.add(result.rider_id)
+                    events.setdefault((stage_num, result.event_id), []).append(result)
 
-            # Build event data
-            for event_id, results in by_event.items():
-                if event_id in event_ids_seen:
-                    continue
-                event_ids_seen.add(event_id)
+        event_data = []
+        for (stage_num, event_id), results in events.items():
+            start = as_utc(results[0].timestamp)
+            event_data.append(
+                {
+                    "event_id": event_id,
+                    "stage": stage_num,
+                    "day": f"{start:%a}",
+                    "time_slot": f"{start:%H}:00",
+                    "count": len(results),
+                }
+            )
 
-                # Get timestamp from first result
-                first = results[0]
-                if first.timestamp:
-                    day = day_map[first.timestamp.weekday()]
-                    hour = first.timestamp.hour
-                    time_slot = f"{hour:02d}:00"
-
-                    event_data.append(
-                        {
-                            "event_id": event_id,
-                            "stage": stage_num,
-                            "day": day,
-                            "time_slot": time_slot,
-                            "count": len(results),
-                        }
-                    )
-
-        # Calculate summary stats
-        total_participants = sum(e["count"] for e in event_data)
-        unique_riders = len(all_rider_ids)
-        total_events = len(event_ids_seen)
+        # Results with no event, such as some manual ones, count in the totals
+        total_participants = len(all_results)
+        unique_riders = len({r.rider_id for r in all_results})
+        total_events = len({event_id for _, event_id in events})
         stages_with_data = len(stage_results)
 
         context = {
@@ -421,16 +394,16 @@ class WebsiteGenerator:
         if uncategorized_results:
             all_results += uncategorized_results
 
-        is_provisional = any(r.is_provisional for r in all_results)
+        is_provisional = bool(all_results) and not (stage and stage.is_final)
 
         # Get courses and check for penalty events
         courses = stage.courses if stage else []
         has_penalty_events = any(c.has_penalties for c in courses)
 
         # Rank the women from both groups together
-        all_women = _calculate_positions_and_gaps(
+        all_women = rank_by_time(
             [r for r in group_a_results + group_b_results if r.gender == "F"],
-            use_stage_time=True,
+            lambda r: r.stage_time_seconds,
         )
 
         # Get previous and next stages for navigation

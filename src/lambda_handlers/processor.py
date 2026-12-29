@@ -6,15 +6,21 @@ import os
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import NamedTuple
 
 import boto3
 
 from src.config import get_tour_config
 from src.generator import WebsiteGenerator
-from src.models import StageResult
+from src.models import RiderRegistry, StageResult
 from src.models.tour import STAGE_ORDER
+from src.persistence import load_rider_registry
 from src.processor import build_tour_standings
-from src.processor.handicap import _calculate_positions_and_gaps
+from src.processor.regroup import (
+    apply_registry,
+    parse_manual_result,
+    split_and_rank,
+)
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -52,7 +58,8 @@ def load_manual_results_from_s3(
     stage: str,
     group: str,
     tour_id: str,
-) -> list[StageResult]:
+    registry: RiderRegistry | None = None,
+) -> tuple[list[StageResult], list[str]]:
     """Load manual result overrides from S3.
 
     Manual results are stored separately from automatic results and
@@ -61,32 +68,37 @@ def load_manual_results_from_s3(
 
     Args:
         bucket: S3 bucket name
-        stage: Stage number (e.g., '1', '3.1', '3.2')
-        group: Race group (A, B, or uncategorized)
+        stage: Stage number (e.g., '1a', '2')
+        group: Which file to read (A, B, or uncategorized). The rider's actual
+            group comes from the rider list or their handicap group
         tour_id: Tour the results belong to
+        registry: Current rider list, if there is one
 
     Returns:
-        List of manual StageResult entries, empty if no file exists
+        The results, and a description of each entry that could not be used
     """
     key = f"results/manual/{tour_id}/stage_{stage}_group_{group}.json"
 
     try:
         response = s3_client.get_object(Bucket=bucket, Key=key)
-        data = json.loads(response["Body"].read().decode("utf-8"))
-
-        # Migrate legacy data with int stage_number to str
-        for r in data:
-            if isinstance(r.get("stage_number"), int):
-                r["stage_number"] = str(r["stage_number"])
-
-        results = [StageResult.model_validate(r) for r in data]
-        if results:
-            logger.info(
-                f"Loaded {len(results)} manual results for stage {stage} group {group}"
-            )
-        return results
     except s3_client.exceptions.NoSuchKey:
-        return []
+        return [], []
+
+    try:
+        entries = json.loads(response["Body"].read())
+        if not isinstance(entries, list):
+            raise ValueError("The file must hold a list")
+    except ValueError as e:
+        return [], [f"{key}: {e}"]
+
+    results, problems = [], []
+    for number, entry in enumerate(entries, 1):
+        try:
+            results.append(parse_manual_result(entry, stage, registry))
+        except (TypeError, ValueError) as e:
+            problems.append(f"{key} entry {number}: {e}")
+    logger.info(f"Loaded {len(results)} manual results from {key}")
+    return results, problems
 
 
 def merge_results(
@@ -119,66 +131,56 @@ def merge_results(
     return list(result_map.values())
 
 
+class AllResults(NamedTuple):
+    """Every stage's results by group, ranked."""
+
+    group_a: dict[str, list[StageResult]]
+    group_b: dict[str, list[StageResult]]
+    uncategorized: dict[str, list[StageResult]]
+    problems: list[str]
+
+
 def load_all_results_from_s3(
-    bucket: str,
-    tour_id: str,
-) -> tuple[
-    dict[str, list[StageResult]],
-    dict[str, list[StageResult]],
-    dict[str, list[StageResult]],
-]:
+    bucket: str, tour_id: str, registry: RiderRegistry | None = None
+) -> AllResults:
     """Load all stage results from S3, including manual overrides.
 
-    Loads automatic results from ZwiftPower and merges with any manual
-    result overrides. Manual results take precedence by rider_id.
+    Riders are put in groups only after merging, using the current rider list.
+    A manual result therefore replaces the automatic one whichever file it is in,
+    and a change of group or handicap applies to every stage.
+
+    Args:
+        bucket: S3 bucket name
+        tour_id: Tour to load
+        registry: Current rider list. If None, the stored groups are used
     """
-    group_a_results: dict[str, list[StageResult]] = {}
-    group_b_results: dict[str, list[StageResult]] = {}
-    uncategorized_results: dict[str, list[StageResult]] = {}
+    loaded = AllResults({}, {}, {}, [])
 
     for stage in STAGE_ORDER:
-        # Load automatic results from ZwiftPower
-        a_results = load_stage_results_from_s3(bucket, stage, "A", tour_id)
-
-        # Load and merge manual results (manual overrides automatic by rider_id)
-        manual_a = load_manual_results_from_s3(bucket, stage, "A", tour_id)
-        if manual_a:
-            a_results = merge_results(a_results, manual_a)
-            # Recalculate positions after merging manual results
-            a_results = _calculate_positions_and_gaps(a_results, use_stage_time=True)
-
-        if a_results:
-            group_a_results[stage] = a_results
-
-        # Same for Group B
-        b_results = load_stage_results_from_s3(bucket, stage, "B", tour_id)
-        manual_b = load_manual_results_from_s3(bucket, stage, "B", tour_id)
-        if manual_b:
-            b_results = merge_results(b_results, manual_b)
-            # Recalculate positions after merging manual results
-            b_results = _calculate_positions_and_gaps(b_results, use_stage_time=True)
-
-        if b_results:
-            group_b_results[stage] = b_results
-
-        # Same for uncategorized
-        uncat_results = load_stage_results_from_s3(
-            bucket, stage, "uncategorized", tour_id
-        )
-        manual_uncat = load_manual_results_from_s3(
-            bucket, stage, "uncategorized", tour_id
-        )
-        if manual_uncat:
-            uncat_results = merge_results(uncat_results, manual_uncat)
-            # Recalculate positions after merging manual results
-            uncat_results = _calculate_positions_and_gaps(
-                uncat_results, use_stage_time=True
+        automatic: list[StageResult] = []
+        manual: list[StageResult] = []
+        for group in ("A", "B", "uncategorized"):
+            automatic += load_stage_results_from_s3(bucket, stage, group, tour_id)
+            entries, problems = load_manual_results_from_s3(
+                bucket, stage, group, tour_id, registry
             )
+            manual += entries
+            loaded.problems.extend(problems)
 
-        if uncat_results:
-            uncategorized_results[stage] = uncat_results
+        if registry:
+            # Leave out riders who have been taken off the list
+            automatic = [
+                r for r in automatic if registry.get_by_zwiftpower_id(r.rider_id)
+            ]
+        results = merge_results(automatic, manual)
+        if registry:
+            results = apply_registry(results, registry)
 
-    return group_a_results, group_b_results, uncategorized_results
+        for by_stage, ranked in zip(loaded[:3], split_and_rank(results), strict=True):
+            if ranked:
+                by_stage[stage] = ranked
+
+    return loaded
 
 
 def upload_directory_to_s3(local_dir: str, bucket: str) -> int:
@@ -264,8 +266,11 @@ def handler(event, context):  # noqa: ARG001
         tour_id = tour_config.tour_id
 
         # Load all results from S3
-        group_a_results, group_b_results, uncategorized_results = (
-            load_all_results_from_s3(data_bucket, tour_id)
+        registry = load_rider_registry(
+            s3_client, data_bucket, f"{tour_config.config_prefix}/riders.json"
+        )
+        group_a_results, group_b_results, uncategorized_results, problems = (
+            load_all_results_from_s3(data_bucket, tour_id, registry)
         )
 
         logger.info(
@@ -330,6 +335,10 @@ def handler(event, context):  # noqa: ARG001
         scheduled = (event or {}).get("source") in ("data_fetcher", "batch_discovery")
         if distribution_id and not scheduled:
             invalidate_cloudfront(distribution_id)
+
+        if problems:
+            # The website is up to date without them, but someone must fix them
+            raise ValueError(f"Manual results not used: {problems}")
 
         return {
             "statusCode": 200,

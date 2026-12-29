@@ -1,6 +1,11 @@
 """Rider data model with handicap calculations."""
 
-from pydantic import BaseModel, Field, computed_field
+import logging
+from typing import Any
+
+from pydantic import BaseModel, Field, computed_field, field_validator
+
+logger = logging.getLogger(__name__)
 
 # Handicap times in seconds
 HANDICAPS = {
@@ -31,6 +36,23 @@ class Rider(BaseModel):
         description="Rider gender: M (male) or F (female), None if not specified",
     )
 
+    @field_validator("zwiftpower_id", mode="before")
+    @classmethod
+    def _id_as_text(cls, value: Any) -> Any:
+        return str(value).strip() if isinstance(value, (int, str)) else value
+
+    @field_validator("handicap_group", mode="before")
+    @classmethod
+    def _known_group(cls, value: Any) -> str | None:
+        """Treat an unknown group as none, so one mistake cannot stop a stage."""
+        group = str(value or "").strip().upper()
+        if not group:
+            return None
+        if group not in HANDICAPS.get(group[0], {}):
+            logger.error(f"Unknown handicap group, rider not categorised: {value!r}")
+            return None
+        return group
+
     @computed_field
     @property
     def race_group(self) -> str | None:
@@ -45,8 +67,7 @@ class Rider(BaseModel):
         """Get handicap time in seconds based on group."""
         if self.handicap_group is None:
             return 0
-        group = self.race_group
-        return HANDICAPS[group].get(self.handicap_group, 0)
+        return HANDICAPS[self.handicap_group[0]][self.handicap_group]
 
     @computed_field
     @property

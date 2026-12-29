@@ -2,7 +2,7 @@
 
 import importlib
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 
 import boto3
 import httpx
@@ -29,8 +29,8 @@ def _find(events):
         None,
         "1",
         "Test Route",
-        date(2027, 1, 4),
-        date(2027, 1, 11),
+        datetime(2027, 1, 4, 16, tzinfo=UTC),
+        datetime(2027, 1, 11, 16, tzinfo=UTC),
         preloaded_events=events,
         event_search_patterns=["stage 1"],
     )
@@ -95,8 +95,8 @@ class TestManualResults:
             Body=json.dumps([result]),
         )
         load = processor.load_manual_results_from_s3
-        assert len(load(BUCKET, "1", "B", "tdz-2026")) == 1
-        assert load(BUCKET, "1", "B", "tdz-2027") == []
+        assert len(load(BUCKET, "1", "B", "tdz-2026")[0]) == 1
+        assert load(BUCKET, "1", "B", "tdz-2027") == ([], [])
 
 
 class TestClientRetries:

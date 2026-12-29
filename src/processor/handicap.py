@@ -4,12 +4,13 @@ from src.models.penalty import (
     DEFAULT_PENALTY_CONFIG,
     PenaltyConfig,
     PenaltyEvent,
+    as_utc,
     calculate_penalty_from_events,
 )
 from src.models.result import RaceResult, StageResult
 from src.models.rider import Rider, RiderRegistry
 from src.models.tour import Stage
-from src.processor.ranking import rank_by_time
+from src.processor.regroup import split_and_rank
 
 
 def apply_handicap_and_penalty(
@@ -51,9 +52,8 @@ def apply_handicap_and_penalty(
 
         if penalty_seconds > 0:
             # Determine penalty reason from event time
-            event_hour = race_result.timestamp.hour
-            day_name = race_result.timestamp.strftime("%A")
-            penalty_reason = f"{day_name} {event_hour}:00 UTC event"
+            start = as_utc(race_result.timestamp)
+            penalty_reason = f"{start:%A} {start.hour}:00 UTC event"
 
     # Add race event penalty if applicable
     if race_penalty_seconds > 0:
@@ -124,9 +124,7 @@ def process_stage_results(
         penalty_config = DEFAULT_PENALTY_CONFIG
 
     # Filter and process only KWCC riders
-    group_a_results: list[StageResult] = []
-    group_b_results: list[StageResult] = []
-    uncategorized_results: list[StageResult] = []
+    stage_results: list[StageResult] = []
 
     for race_result in race_results:
         rider = rider_registry.get_by_zwiftpower_id(race_result.rider_id)
@@ -161,49 +159,9 @@ def process_stage_results(
         )
         stage_result.is_provisional = is_provisional
 
-        if rider.race_group == "A":
-            group_a_results.append(stage_result)
-        elif rider.race_group == "B":
-            group_b_results.append(stage_result)
-        else:
-            # Uncategorized rider (no handicap group assigned)
-            uncategorized_results.append(stage_result)
+        stage_results.append(stage_result)
 
-    # Keep only best result per rider (based on raw time)
-    group_a_results = get_best_result_per_rider(group_a_results)
-    group_b_results = get_best_result_per_rider(group_b_results)
-    uncategorized_results = get_best_result_per_rider(uncategorized_results)
-
-    # Sort by stage time (raw + penalty) and calculate positions/gaps for stage display
-    group_a_results = _calculate_positions_and_gaps(
-        group_a_results, use_stage_time=True
-    )
-    group_b_results = _calculate_positions_and_gaps(
-        group_b_results, use_stage_time=True
-    )
-    uncategorized_results = _calculate_positions_and_gaps(
-        uncategorized_results, use_stage_time=True
-    )
-
-    return group_a_results, group_b_results, uncategorized_results
-
-
-def _calculate_positions_and_gaps(
-    results: list[StageResult], use_stage_time: bool = False
-) -> list[StageResult]:
-    """
-    Sort results by adjusted time and calculate positions and gaps.
-
-    Args:
-        results: List of stage results to process
-        use_stage_time: If True, sort by stage_time_seconds (raw + penalty) instead of adjusted_time_seconds
-
-    Returns:
-        Sorted list with positions and gaps calculated
-    """
-    if use_stage_time:
-        return rank_by_time(results, lambda r: r.stage_time_seconds)
-    return rank_by_time(results, lambda r: r.adjusted_time_seconds)
+    return split_and_rank(get_best_result_per_rider(stage_results))
 
 
 def get_best_result_per_rider(

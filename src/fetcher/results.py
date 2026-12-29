@@ -3,6 +3,7 @@
 import logging
 import re
 from datetime import datetime
+from typing import Any
 
 from src.fetcher.client import ZwiftPowerClient
 from src.models.result import RaceResult, parse_time
@@ -10,6 +11,47 @@ from src.models.rider import RiderRegistry
 from src.models.tour import Course
 
 logger = logging.getLogger(__name__)
+
+# A longer time than this is a fault in the feed, such as milliseconds
+MAX_RIDE_SECONDS = 24 * 60 * 60
+
+
+def _first(value: Any) -> Any:
+    """Get the value from a feed field, which can be a list of [value, flag]."""
+    if isinstance(value, list):
+        return value[0] if value else None
+    return value
+
+
+def _number(value: Any) -> float | None:
+    """Read an optional number, ignoring anything else."""
+    try:
+        return float(_first(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_feed_time(value: Any) -> int | None:
+    """
+    Read a finish time from the feed, in whole seconds.
+
+    Part seconds are dropped, not rounded.
+
+    Returns:
+        The time, or None if there is no valid finish time (such as a DNF)
+    """
+    value = _first(value)
+    try:
+        if isinstance(value, str) and ":" in value:
+            seconds = parse_time(value.split(".")[0])
+        else:
+            seconds = int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if seconds > MAX_RIDE_SECONDS:
+        logger.warning(f"Ignored a finish time that is too long: {value!r}")
+        return None
+    return seconds if seconds > 0 else None
 
 
 def fetch_event_results(
@@ -93,40 +135,20 @@ def _fetch_results_json(
             return []
 
         results = []
-        for entry in entries:
+        for index, entry in enumerate(entries, 1):
             try:
-                rider_id = str(entry.get("zwid", ""))
-                rider_name = entry.get("name", entry.get("n", ""))
-                position = int(entry.get("pos", entry.get("position", 0)))
-
-                if not rider_id:
+                rider_id = str(entry.get("zwid") or "")
+                raw_time = parse_feed_time(entry.get("time", entry.get("t")))
+                if not rider_id or raw_time is None:
                     continue
 
-                # Parse time - can be array [seconds, flag] or scalar
-                time_val = entry.get("time", entry.get("t", 0))
-                if isinstance(time_val, list):
-                    raw_time = int(time_val[0]) if time_val else 0
-                elif isinstance(time_val, str) and ":" in time_val:
-                    raw_time = parse_time(time_val)
-                else:
-                    raw_time = int(float(time_val)) if time_val else 0
-
-                if raw_time <= 0:
-                    continue
-
-                # Use provided event timestamp (from event list)
-                # Individual result entries don't have timestamps
-                timestamp = event_timestamp if event_timestamp else datetime.now()
-
-                # Parse heart rate - can be array [value, flag]
-                hr_val = entry.get("avg_hr", entry.get("hr", None))
-                if isinstance(hr_val, list):
-                    hr_val = hr_val[0] if hr_val else None
-
-                # Parse average power - can be array
-                power_val = entry.get("avg_power", entry.get("avg", None))
-                if isinstance(power_val, list):
-                    power_val = power_val[0] if power_val else None
+                # Scoring does not use these, so a bad value must not lose the time
+                rider_name = entry.get("name") or entry.get("n") or ""
+                position = int(
+                    _number(entry.get("pos", entry.get("position"))) or index
+                )
+                heart_rate = _number(entry.get("avg_hr", entry.get("hr")))
+                power = _number(entry.get("avg_power", entry.get("avg")))
 
                 # Get category from multiple possible field names
                 # ZwiftPower API uses different field names in different contexts.
@@ -142,16 +164,16 @@ def _fetch_results_json(
                     event_id=event_id,
                     event_name=event_name or "",
                     raw_time_seconds=raw_time,
-                    finish_position=position,
-                    timestamp=timestamp,
+                    finish_position=max(position, 1),
+                    timestamp=event_timestamp,
                     category=category,
-                    power_avg=power_val,
-                    heart_rate_avg=hr_val,
+                    power_avg=power,
+                    heart_rate_avg=int(heart_rate) if heart_rate else None,
                 )
                 results.append(result)
 
             except Exception as e:
-                logger.debug(f"Error parsing result entry: {e}")
+                logger.warning(f"Could not read a result in event {event_id}: {e}")
                 continue
 
         logger.info(f"Parsed {len(results)} results from JSON API for event {event_id}")
@@ -240,7 +262,7 @@ def _fetch_results_html(
                 event_name=event_name or "",
                 raw_time_seconds=raw_time,
                 finish_position=position or len(results) + 1,
-                timestamp=event_timestamp if event_timestamp else datetime.now(),
+                timestamp=event_timestamp,
                 category="",  # Not shown in the HTML table
             )
             results.append(result)
