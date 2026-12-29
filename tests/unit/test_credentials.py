@@ -4,7 +4,7 @@ from collections.abc import Iterator
 
 import boto3
 import pytest
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, NoCredentialsError
 from moto import mock_aws
 
 import scripts.aws_setup as aws_setup
@@ -56,6 +56,18 @@ def test_blank_password_is_not_saved(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _save(monkeypatch, PASSWORD)
     assert not _save(monkeypatch, "")
     assert get_zwiftpower_credentials() == (USERNAME, PASSWORD)
+
+
+def test_aws_sign_in_is_checked_before_asking_for_the_password(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def fail(*_: object, **__: object) -> None:
+        raise NoCredentialsError
+
+    monkeypatch.setattr(aws_setup.boto3, "client", fail)
+    monkeypatch.setattr(aws_setup.getpass, "getpass", lambda _: pytest.fail("asked"))
+    assert not aws_setup.save_login(USERNAME)
+    assert "AWS sign-in failed: Unable to locate credentials" in caplog.text
 
 
 def test_missing_login_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:

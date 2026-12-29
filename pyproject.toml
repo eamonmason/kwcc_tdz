@@ -31,6 +31,12 @@ cdk = [
     "constructs>=10.3.0",
 ]
 
+# uv installs this group by default. It is left out of the Lambda layer
+[dependency-groups]
+dev = [
+    "botocore[crt]>=1.41.0",  # For scripts to use an "aws login" session
+]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

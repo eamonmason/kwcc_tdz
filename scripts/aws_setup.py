@@ -134,6 +134,13 @@ def upload_event_ids(bucket: str, event_ids_file: Path) -> bool:
 
 def save_login(username: str, parameter: str = LOGIN_PARAMETER) -> bool:
     """Ask for the Zwift password, and save the login in Parameter Store."""
+    # Check the AWS sign-in first, while there is no password to keep out of errors
+    try:
+        boto3.client("sts", region_name=REGION).get_caller_identity()
+    except Exception as e:
+        logger.error(f"Not saved, because the AWS sign-in failed: {e}")
+        return False
+
     # The password is typed in and sent with boto3, because an argument would be
     # kept in the shell history and shown in the process list
     password = getpass.getpass(f"Zwift password for {username}: ")
