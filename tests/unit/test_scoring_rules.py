@@ -11,9 +11,10 @@ import pytest
 from src.fetcher.client import ZwiftPowerClient
 from src.fetcher.results import _fetch_results_json, parse_feed_time
 from src.json_types import JsonObject
+from src.models.handicaps import DEFAULT_HANDICAPS, HANDICAP_GROUPS, Handicaps
 from src.models.penalty import PenaltyEvent, calculate_penalty_from_events
 from src.models.result import StageResult
-from src.models.rider import HANDICAPS, Rider, RiderRegistry
+from src.models.rider import Rider, RiderRegistry
 from src.models.standings import GCStandings
 from src.models.tour import Course, TourConfig
 from src.processor.gc_standings import (
@@ -58,7 +59,7 @@ def result(
         race_group=rider.race_group,
         handicap_group=group,
         raw_time_seconds=raw,
-        handicap_seconds=rider.handicap_seconds,
+        handicap_seconds=DEFAULT_HANDICAPS.seconds(group),
         penalty_seconds=penalty,
         raw_position=1,
         guest=guest,
@@ -86,22 +87,48 @@ def table(standings: GCStandings) -> list[tuple[str, int, int, int]]:
 
 class TestHandicaps:
     def test_published_values(self) -> None:
-        assert HANDICAPS == {
-            "A": {"A1": 600, "A2": 300, "A3": 0},
-            "B": {"B1": 900, "B2": 600, "B3": 240, "B4": 0},
+        seconds = {g: DEFAULT_HANDICAPS.seconds(g) for g in HANDICAP_GROUPS}
+        assert seconds == {
+            "A1": 600,
+            "A2": 300,
+            "A3": 0,
+            "B1": 900,
+            "B2": 600,
+            "B3": 240,
+            "B4": 0,
         }
+
+    def test_part_minutes(self) -> None:
+        handicaps = Handicaps.model_validate(DEFAULT_HANDICAPS.root | {"B3": 4.5})
+        assert handicaps.seconds("B3") == 270
+
+    @pytest.mark.parametrize(
+        "minutes",
+        [
+            {},
+            {"A1": 10},
+            DEFAULT_HANDICAPS.root | {"C1": 5},
+            DEFAULT_HANDICAPS.root | {"A1": -1},
+            DEFAULT_HANDICAPS.root | {"A1": 600},
+            DEFAULT_HANDICAPS.root | {"A1": "ten"},
+            DEFAULT_HANDICAPS.root | {"A1": None},
+            DEFAULT_HANDICAPS.root | {"A1": float("nan")},
+        ],
+    )
+    def test_mistake_is_rejected(self, minutes: JsonObject) -> None:
+        with pytest.raises(ValueError):
+            Handicaps.model_validate(minutes)
 
     @pytest.mark.parametrize("typed", ["b1", " B1 ", "B1"])
     def test_case_and_spaces_do_not_matter(self, typed: str | None) -> None:
         rider = Rider(name="R", zwiftpower_id=1, handicap_group=typed)
         assert (rider.handicap_group, rider.race_group) == ("B1", "B")
-        assert (rider.handicap_seconds, rider.zwiftpower_id) == (900, "1")
+        assert rider.zwiftpower_id == "1"
 
     @pytest.mark.parametrize("typed", ["", None, "A4", "B5", "C1", "B"])
     def test_unknown_group_is_not_categorised(self, typed: str | None) -> None:
         rider = Rider(name="R", zwiftpower_id="1", handicap_group=typed)
         assert (rider.handicap_group, rider.race_group) == (None, None)
-        assert rider.handicap_seconds == 0
 
 
 class TestRanking:
@@ -393,7 +420,7 @@ class TestRiderList:
 
     def test_manual_result_for_a_rider_not_in_the_list(self) -> None:
         entry = {"rider_id": 77, "raw_time_seconds": 3000, "handicap_group": "B3"}
-        manual = parse_manual_result(entry, "2", None)
+        manual = parse_manual_result(entry, "2", RiderRegistry())
         assert (manual.rider_id, manual.race_group) == ("77", "B")
         assert manual.handicap_seconds == 240
 
@@ -404,7 +431,7 @@ class TestRiderList:
     )
     def test_unusable_manual_result_is_rejected(self, entry: object) -> None:
         with pytest.raises((TypeError, ValueError)):
-            parse_manual_result(entry, "2", None)
+            parse_manual_result(entry, "2", RiderRegistry())
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")

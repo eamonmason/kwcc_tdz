@@ -246,23 +246,16 @@
 <section class="handicap-info">
     <h3>Handicap System</h3>
     <div class="handicap-tables">
+        {% for race_group in ("A", "B") %}
         <div class="handicap-group">
-            <h4>Group A</h4>
+            <h4>Group {{ race_group }}</h4>
             <table>
-                <tr><td>A1 (Fastest)</td><td>+10 minutes</td></tr>
-                <tr><td>A2</td><td>+5 minutes</td></tr>
-                <tr><td>A3 (Scratch)</td><td>+0 minutes</td></tr>
+                {% for group, minutes in handicaps.items() if group[0] == race_group %}
+                <tr><td>{{ group }}{{ " (Fastest)" if loop.first else " (Scratch)" if not minutes }}</td><td>+{{ "%g"|format(minutes) }} minute{{ "" if minutes == 1 else "s" }}</td></tr>
+                {% endfor %}
             </table>
         </div>
-        <div class="handicap-group">
-            <h4>Group B</h4>
-            <table>
-                <tr><td>B1 (Fastest)</td><td>+15 minutes</td></tr>
-                <tr><td>B2</td><td>+10 minutes</td></tr>
-                <tr><td>B3</td><td>+4 minutes</td></tr>
-                <tr><td>B4 (Scratch)</td><td>+0 minutes</td></tr>
-            </table>
-        </div>
+        {% endfor %}
     </div>
     <p class="handicap-note">
         <strong>GC Rule:</strong> Your handicap is added once to your total time. If you miss a stage, you take the slowest stage time in your group. While a stage is open, only riders who have ridden it are ranked.

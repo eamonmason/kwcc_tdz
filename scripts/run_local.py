@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from src.config import get_tour_config, load_riders_from_csv
+from src.config import get_tour_config, load_handicaps_from_json, load_riders_from_csv
 from src.generator import WebsiteGenerator
 from src.models import (
     DEFAULT_PENALTY_CONFIG,
@@ -20,9 +20,12 @@ from src.models import (
 )
 from src.models.tour import STAGE_ORDER
 from src.processor import build_tour_standings, process_stage_results
+from src.processor.gc_standings import get_latest_stage
+from src.processor.regroup import GroupedResults, results_for_gc
 
 # Paths
 PROJECT_ROOT = Path(__file__).parent.parent
+HANDICAPS_JSON = PROJECT_ROOT / "data" / "handicaps.json"
 CACHE_DIR = PROJECT_ROOT / "data" / "cache"
 RIDERS_CSV = PROJECT_ROOT / "KW TDZ sign on 2027 - Sheet1.csv"
 
@@ -150,10 +153,20 @@ def generate_website_from_cache(output_dir: Path) -> tuple[list[Path] | None, bo
 
     last_updated = datetime.now().strftime("%Y-%m-%d %H:%M UTC")
 
+    registry = (
+        load_riders_from_csv(RIDERS_CSV) if RIDERS_CSV.exists() else RiderRegistry()
+    )
+    registry.handicaps = load_handicaps_from_json(HANDICAPS_JSON)
+    full_stage_results: dict[str, GroupedResults] = {
+        stage: (group_a, group_b, [])
+        for stage, (group_a, group_b) in cached_results.items()
+    }
+    closed_stages = [s.number for s in tour_config.completed_stages]
+    latest_stage = get_latest_stage(closed_stages, group_a_results, group_b_results)
+
     tour_standings = build_tour_standings(
-        group_a_results,
-        group_b_results,
-        [s.number for s in tour_config.completed_stages],
+        *results_for_gc(full_stage_results, registry, latest_stage),
+        closed_stages,
         current_stage,
         last_updated,
         is_stage_in_progress,
@@ -173,20 +186,11 @@ def generate_website_from_cache(output_dir: Path) -> tuple[list[Path] | None, bo
         is_mock_data=False,
     )
 
-    # Transform cached_results to include empty uncategorized list
-    # generate_all expects (group_a, group_b, uncategorized) tuples
-    full_stage_results: dict[
-        str, tuple[list[StageResult], list[StageResult], list[StageResult]]
-    ] = {
-        stage: (group_a, group_b, [])
-        for stage, (group_a, group_b) in cached_results.items()
-    }
-
     generated_files = generator.generate_all(
         full_stage_results,
         tour_standings,
         tour_config,
-        load_riders_from_csv(RIDERS_CSV) if RIDERS_CSV.exists() else None,
+        registry,
     )
 
     print(f"Generated {len(generated_files)} files from cached data", flush=True)
@@ -249,6 +253,8 @@ def generate_sample_website(output_dir: Path, num_stages: int = 3) -> list[Path]
             ),
         ]
         rider_registry = RiderRegistry(riders=sample_riders)
+
+    rider_registry.handicaps = load_handicaps_from_json(HANDICAPS_JSON)
 
     print(f"Loaded {len(rider_registry.riders)} riders", flush=True)
 
@@ -319,6 +325,7 @@ def generate_sample_website(output_dir: Path, num_stages: int = 3) -> list[Path]
         stage_results_dict,
         tour_standings,
         tour_config,
+        rider_registry,
     )
 
     print(f"Generated {len(generated_files)} files")

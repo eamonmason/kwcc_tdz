@@ -62,7 +62,7 @@ def load_manual_results_from_s3(
     stage: str,
     group: str,
     tour_id: str,
-    registry: RiderRegistry | None = None,
+    registry: RiderRegistry,
 ) -> tuple[list[StageResult], list[str]]:
     """Load manual result overrides from S3.
 
@@ -76,7 +76,7 @@ def load_manual_results_from_s3(
         group: Which file to read (A, B, or uncategorized). The rider's actual
             group comes from the rider list or their handicap group
         tour_id: Tour the results belong to
-        registry: Current rider list, if there is one
+        registry: Current rider list and handicap minutes
 
     Returns:
         The results, and a description of each entry that could not be used
@@ -146,7 +146,7 @@ class AllResults(NamedTuple):
 
 
 def load_all_results_from_s3(
-    bucket: str, tour_id: str, registry: RiderRegistry | None = None
+    bucket: str, tour_id: str, registry: RiderRegistry
 ) -> AllResults:
     """Load all stage results from S3, including manual overrides.
 
@@ -158,12 +158,13 @@ def load_all_results_from_s3(
     Args:
         bucket: S3 bucket name
         tour_id: Tour to load
-        registry: Current rider list. If None, the stored groups are used
+        registry: Current rider list and handicap minutes. If it has no riders, the
+            stored groups are used
     """
     loaded = AllResults({}, {}, {}, [])
 
     for stage in STAGE_ORDER:
-        riders = registry.as_of(stage) if registry else None
+        riders = registry.as_of(stage)
         automatic: list[StageResult] = []
         manual: list[StageResult] = []
         for group in ("A", "B", "uncategorized"):
@@ -174,14 +175,12 @@ def load_all_results_from_s3(
             manual += entries
             loaded.problems.extend(problems)
 
-        if riders:
+        if riders.riders:
             # Leave out riders who have been taken off the list
             automatic = [
                 r for r in automatic if riders.get_by_zwiftpower_id(r.rider_id)
             ]
-        results = merge_results(automatic, manual)
-        if riders:
-            results = apply_registry(results, riders)
+        results = apply_registry(merge_results(automatic, manual), riders)
 
         for by_stage, ranked in zip(loaded[:3], split_and_rank(results), strict=True):
             if ranked:
@@ -274,7 +273,7 @@ def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
 
         # Load all results from S3
         registry = load_rider_registry(
-            s3_client, data_bucket, f"{tour_config.config_prefix}/riders.json"
+            s3_client, data_bucket, tour_config.config_prefix
         )
         group_a_results, group_b_results, uncategorized_results, problems = (
             load_all_results_from_s3(data_bucket, tour_id, registry)

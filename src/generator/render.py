@@ -156,9 +156,9 @@ class WebsiteGenerator:
         self,
         tour_standings: TourStandings,
         tour_config: TourConfig,
+        registry: RiderRegistry,
         women_gc: GCStandings | None = None,
         stage_results: dict[str, GroupedResults] | None = None,
-        registry: RiderRegistry | None = None,
     ) -> Path:
         """
         Generate index.html (homepage).
@@ -166,9 +166,9 @@ class WebsiteGenerator:
         Args:
             tour_standings: Current tour standings
             tour_config: Tour configuration
+            registry: Current rider list and handicap minutes
             women_gc: Women's GC standings (optional)
             stage_results: Stage results for position change calculation (optional)
-            registry: Current rider list, for handicaps that change during the tour
 
         Returns:
             Path to generated file
@@ -222,6 +222,7 @@ class WebsiteGenerator:
         active_stage_objects = [s for s in active_stage_objects if s]  # Filter None
 
         context = {
+            "handicaps": registry.handicaps.root,
             "group_a": tour_standings.group_a,
             "group_b": tour_standings.group_b,
             "women_gc": women_gc,
@@ -247,7 +248,7 @@ class WebsiteGenerator:
         tour_standings: TourStandings,
         tour_config: TourConfig,  # noqa: ARG002
         stage_results: dict[str, GroupedResults],
-        registry: RiderRegistry | None = None,
+        registry: RiderRegistry,
     ) -> Path:
         """
         Generate gc.html (GC standings page).
@@ -256,7 +257,7 @@ class WebsiteGenerator:
             tour_standings: Current tour standings
             tour_config: Tour configuration
             stage_results: Dict mapping stage number to (group_a, group_b, uncategorized) results
-            registry: Current rider list, for handicaps that change during the tour
+            registry: Current rider list and handicap minutes
 
         Returns:
             Path to generated file
@@ -442,7 +443,7 @@ class WebsiteGenerator:
         stage_results: dict[str, GroupedResults],
         tour_standings: TourStandings,
         tour_config: TourConfig,
-        registry: RiderRegistry | None = None,
+        registry: RiderRegistry,
     ) -> list[Path]:
         """
         Generate all website pages.
@@ -451,7 +452,7 @@ class WebsiteGenerator:
             stage_results: Dict mapping stage number to (group_a, group_b, uncategorized) results
             tour_standings: Current tour standings
             tour_config: Tour configuration
-            registry: Current rider list, for handicaps that change during the tour
+            registry: Current rider list and handicap minutes
 
         Returns:
             List of generated file paths
@@ -474,7 +475,7 @@ class WebsiteGenerator:
         # Generate index page
         generated_files.append(
             self.generate_index(
-                tour_standings, tour_config, women_gc, stage_results, registry
+                tour_standings, tour_config, registry, women_gc, stage_results
             )
         )
 

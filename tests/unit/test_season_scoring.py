@@ -2,6 +2,7 @@
 
 import json
 import re
+from typing import ClassVar
 
 import pytest
 
@@ -269,6 +270,85 @@ class TestRiderListChanges:
         season.run(2027, 1, 5, 20, 20)
         assert season.get("results/tdz-2027/stage_1a_group_A.json") == []
         assert len(season.get("results/tdz-2027/stage_1a_group_B.json")) == 1
+
+
+class TestSeasonHandicaps:
+    """The handicap minutes come from the season's own file, if there is one."""
+
+    KEY = "config/tdz-2027/handicaps.json"
+    MINUTES: ClassVar[dict[str, float]] = {
+        "A1": 8,
+        "A2": 1,
+        "A3": 0,
+        "B1": 12,
+        "B2": 7.5,
+        "B3": 2,
+        "B4": 0,
+    }
+
+    def _ride(self, season: Season) -> None:
+        season.set_riders(riders(Pat="B2 F", Lee="A1", Slow="B4"))
+        season.zp.add(
+            "10",
+            RIDE,
+            TUESDAY,
+            ("Pat", "B", 3000),
+            ("Lee", "B", 3000),
+            ("Slow", "B", 4000),
+        )
+        season.run(*STAGE_1_CLOSED)
+
+    def test_minutes_apply_to_stored_results(self, season: Season) -> None:
+        self._ride(season)
+        assert season.gc_table("1a", "group-b")["Pat"] == ("1", "1:00:00", "-")
+        season.put(self.KEY, self.MINUTES)
+        season.publish()
+        # 3000 + 450, and 3000 + 480
+        assert season.gc_table("1a", "group-b")["Pat"] == ("1", "57:30", "-")
+        assert season.gc_table("1a", "women-gc")["Pat"] == ("1", "57:30", "-")
+        assert season.gc_table("1a", "group-a")["Lee"] == ("1", "58:00", "-")
+
+    def test_home_page(self, season: Season) -> None:
+        self._ride(season)
+        home = season.page("index.html")
+        assert "<td>A1 (Fastest)</td><td>+10 minutes</td>" in home
+        assert "<td>B4 (Scratch)</td><td>+0 minutes</td>" in home
+        season.put(self.KEY, self.MINUTES)
+        season.publish()
+        home = season.page("index.html")
+        assert "<td>B2</td><td>+7.5 minutes</td>" in home
+        assert "<td>A2</td><td>+1 minute</td>" in home
+        assert "57:30" in home
+        assert "1:00:00" not in home
+
+    def test_used_when_results_are_fetched(self, season: Season) -> None:
+        season.put(self.KEY, self.MINUTES)
+        self._ride(season)
+        stored = season.get("results/tdz-2027/stage_1a_group_B.json")
+        assert {r["rider_name"]: r["handicap_seconds"] for r in stored} == {
+            "Pat": 450,
+            "Slow": 0,
+        }
+
+    def test_manual_result_for_a_rider_not_in_the_list(self, season: Season) -> None:
+        season.put(self.KEY, self.MINUTES)
+        entry = {"rider_id": "Sam", "raw_time_seconds": 3000, "handicap_group": "B2"}
+        season.put("results/manual/tdz-2027/stage_1a_group_B.json", [entry])
+        self._ride(season)
+        assert season.gc_table("1a", "group-b")["Sam"] == ("1", "57:30", "-")
+
+    def test_another_season_is_not_used(self, season: Season) -> None:
+        season.put("config/tdz-2026/handicaps.json", self.MINUTES)
+        self._ride(season)
+        assert season.gc_table("1a", "group-b")["Pat"] == ("1", "1:00:00", "-")
+
+    def test_mistake_leaves_the_last_standings_in_place(self, season: Season) -> None:
+        self._ride(season)
+        before = season.page("gc.html")
+        season.put(self.KEY, {"A1": 8})
+        with pytest.raises(ValueError):
+            season.publish()
+        assert season.page("gc.html") == before
 
 
 class TestManualResults:

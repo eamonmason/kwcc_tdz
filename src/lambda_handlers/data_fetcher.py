@@ -322,13 +322,10 @@ def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
                 }
 
             # Config is per tour: another year's riders or events must not be used
-            rider_registry = load_rider_registry(
-                s3_client, data_bucket, f"{config_prefix}/riders.json"
-            )
-            if rider_registry is None:
+            rider_registry = load_rider_registry(s3_client, data_bucket, config_prefix)
+            if not rider_registry.riders:
                 # Still capture events, so they are scored once riders are added
                 logger.warning("No rider list for this tour: capturing events only")
-                rider_registry = RiderRegistry()
 
             event_ids = load_event_ids_from_s3(
                 data_bucket, f"{config_prefix}/event_ids.json"

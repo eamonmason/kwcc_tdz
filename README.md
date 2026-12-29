@@ -22,6 +22,8 @@ A Python-based web application to track KWCC cycling club's internal Tour de Zwi
 
 ## Handicap System
 
+These are the default minutes. They can be changed for each season without a deployment. See step 5 of `docs/LAUNCH_2027.md`.
+
 ### Group A
 
 | Group | Handicap |

@@ -19,6 +19,7 @@ from src.fetcher.exceptions import (
     ZwiftPowerEventNotFoundError,
 )
 from src.json_types import JsonObject
+from src.models import RiderRegistry
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
@@ -104,8 +105,8 @@ class TestManualResults:
             Body=json.dumps([result]),
         )
         load = processor.load_manual_results_from_s3
-        assert len(load(BUCKET, "1", "B", "tdz-2026")[0]) == 1
-        assert load(BUCKET, "1", "B", "tdz-2027") == ([], [])
+        assert len(load(BUCKET, "1", "B", "tdz-2026", RiderRegistry())[0]) == 1
+        assert load(BUCKET, "1", "B", "tdz-2027", RiderRegistry()) == ([], [])
 
 
 class TestClientRetries:

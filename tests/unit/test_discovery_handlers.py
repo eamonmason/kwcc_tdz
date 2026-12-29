@@ -1,8 +1,25 @@
 """Tests for discovery Lambda handlers."""
 
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime
+from io import BytesIO
 from unittest.mock import MagicMock, Mock, patch
+
+from botocore.exceptions import ClientError
+
+from src.json_types import JsonObject
+
+
+def _only_riders(riders: JsonObject) -> Callable[..., JsonObject]:
+    """Act as a bucket that holds riders.json and nothing else."""
+
+    def get_object(Bucket: str, Key: str) -> JsonObject:
+        if not Key.endswith("/riders.json"):
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+        return {"Body": BytesIO(json.dumps(riders).encode())}
+
+    return get_object
 
 
 class TestLoadConfigHandler:
@@ -36,9 +53,7 @@ class TestLoadConfigHandler:
                 {"name": "No ZP ID", "zwiftpower_id": "", "handicap_group": "A1"},
             ]
         }
-        mock_s3.get_object.return_value = {
-            "Body": MagicMock(read=lambda: json.dumps(riders_data).encode())
-        }
+        mock_s3.get_object.side_effect = _only_riders(riders_data)
 
         # Mock secrets client
         mock_secrets = MagicMock()
@@ -91,9 +106,7 @@ class TestLoadConfigHandler:
 
         # Mock riders data
         riders_data = {"riders": [{"name": "Rider", "zwiftpower_id": "123"}]}
-        mock_s3.get_object.return_value = {
-            "Body": MagicMock(read=lambda: json.dumps(riders_data).encode())
-        }
+        mock_s3.get_object.side_effect = _only_riders(riders_data)
 
         # Mock tour config with no active stages
         mock_tour_config = MagicMock()
@@ -391,7 +404,7 @@ class TestMergeAndProcessHandler:
     @patch("src.lambda_handlers.discovery.merge_and_process._get_secretsmanager_client")
     @patch("src.lambda_handlers.discovery.merge_and_process.RawEventStore")
     @patch("src.lambda_handlers.discovery.merge_and_process.get_tour_config")
-    @patch("src.lambda_handlers.discovery.merge_and_process.load_riders_from_s3")
+    @patch("src.lambda_handlers.discovery.merge_and_process.load_rider_registry")
     @patch.dict(
         "os.environ",
         {
@@ -453,7 +466,7 @@ class TestMergeAndProcessHandler:
         mock_raw_store.save_events.assert_called_once()
 
     @patch("src.lambda_handlers.discovery.merge_and_process.get_zwiftpower_credentials")
-    @patch("src.lambda_handlers.discovery.merge_and_process.load_riders_from_s3")
+    @patch("src.lambda_handlers.discovery.merge_and_process.load_rider_registry")
     @patch("src.lambda_handlers.discovery.merge_and_process.RawEventStore")
     @patch.dict("os.environ", {"DATA_BUCKET": "test-bucket"})
     def test_merge_and_process_handles_empty_fetched_events(

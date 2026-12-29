@@ -4,15 +4,10 @@ import logging
 
 from pydantic import BaseModel, Field, computed_field, field_validator
 
+from src.models.handicaps import DEFAULT_HANDICAPS, HANDICAP_GROUPS, Handicaps
 from src.models.tour import STAGE_ORDER
 
 logger = logging.getLogger(__name__)
-
-# Handicap times in seconds
-HANDICAPS = {
-    "A": {"A1": 600, "A2": 300, "A3": 0},  # 10 min, 5 min, 0 min
-    "B": {"B1": 900, "B2": 600, "B3": 240, "B4": 0},  # 15 min, 10 min, 4 min, 0 min
-}
 
 
 class Rider(BaseModel):
@@ -53,7 +48,7 @@ class Rider(BaseModel):
         group = str(value or "").strip().upper()
         if not group:
             return None
-        if group not in HANDICAPS.get(group[0], {}):
+        if group not in HANDICAP_GROUPS:
             logger.error(f"Unknown handicap group, rider not categorised: {value!r}")
             return None
         return group
@@ -90,34 +85,21 @@ class Rider(BaseModel):
             return None
         return self.handicap_group[0]
 
-    @computed_field
-    @property
-    def handicap_seconds(self) -> int:
-        """Get handicap time in seconds based on group."""
-        if self.handicap_group is None:
-            return 0
-        return HANDICAPS[self.handicap_group[0]][self.handicap_group]
-
-    @computed_field
-    @property
-    def handicap_display(self) -> str:
-        """Human-readable handicap time."""
-        if self.handicap_group is None:
-            return "uncategorized"
-        minutes = self.handicap_seconds // 60
-        if minutes == 0:
-            return "scratch"
-        return f"+{minutes} min"
-
 
 class RiderRegistry(BaseModel):
     """Collection of all registered riders."""
 
     riders: list[Rider] = Field(default_factory=list)
+    handicaps: Handicaps = Field(
+        default=DEFAULT_HANDICAPS,
+        exclude=True,
+        description="Handicap minutes for the season, kept in their own file",
+    )
 
     def as_of(self, stage: str) -> "RiderRegistry":
         """Get the riders with the handicap groups they have for a stage."""
-        return RiderRegistry(riders=[r.as_of(stage) for r in self.riders])
+        riders = [r.as_of(stage) for r in self.riders]
+        return self.model_copy(update={"riders": riders})
 
     def get_by_zwiftpower_id(self, zp_id: str) -> Rider | None:
         """Find a rider by their ZwiftPower ID."""

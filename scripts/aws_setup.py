@@ -66,6 +66,31 @@ def upload_riders(bucket: str) -> bool:
     return True
 
 
+def upload_handicaps(bucket: str, handicaps_file: Path) -> bool:
+    """Check the season's handicap minutes and upload them to S3."""
+    from src.config import get_tour_config, load_handicaps_from_json
+
+    if not handicaps_file.exists():
+        logger.error(f"Handicaps file not found: {handicaps_file}")
+        return False
+    try:
+        handicaps = load_handicaps_from_json(handicaps_file)
+    except ValueError as e:
+        logger.error(f"Not uploaded, because the file is not valid: {e}")
+        return False
+
+    s3_path = f"s3://{bucket}/{get_tour_config().config_prefix}/handicaps.json"
+    result = run_command(
+        ["aws", "s3", "cp", str(handicaps_file), s3_path, "--region", REGION],
+        capture=True,
+    )
+    if result is None:
+        logger.error("Failed to upload handicaps to S3")
+        return False
+    logger.info(f"Uploaded {handicaps.root} to {s3_path}")
+    return True
+
+
 def upload_event_ids(bucket: str, event_ids_file: Path) -> bool:
     """Upload event IDs to S3."""
     from src.config import get_tour_config
@@ -159,6 +184,17 @@ def main() -> None:
     )
     upload_riders_parser.add_argument("--bucket", default=DATA_BUCKET, help="S3 bucket")
 
+    # upload-handicaps command
+    upload_handicaps_parser = subparsers.add_parser(
+        "upload-handicaps", help="Upload the season's handicap minutes to S3"
+    )
+    upload_handicaps_parser.add_argument(
+        "--bucket", default=DATA_BUCKET, help="S3 bucket"
+    )
+    upload_handicaps_parser.add_argument(
+        "--file", default="data/handicaps.json", help="Handicaps file"
+    )
+
     # upload-events command
     upload_events_parser = subparsers.add_parser(
         "upload-events", help="Upload event IDs to S3"
@@ -201,6 +237,10 @@ def main() -> None:
 
     if args.command == "upload-riders":
         success = upload_riders(args.bucket)
+        sys.exit(0 if success else 1)
+
+    elif args.command == "upload-handicaps":
+        success = upload_handicaps(args.bucket, Path(args.file))
         sys.exit(0 if success else 1)
 
     elif args.command == "upload-events":

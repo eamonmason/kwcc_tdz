@@ -4,6 +4,7 @@ import csv
 from collections.abc import Iterable
 from pathlib import Path
 
+from src.models.handicaps import DEFAULT_HANDICAPS, Handicaps
 from src.models.rider import Rider, RiderRegistry
 from src.models.tour import STAGE_ORDER
 
@@ -145,6 +146,19 @@ def load_riders_from_json(json_path: str | Path) -> RiderRegistry:
         return RiderRegistry.model_validate(data)
 
     raise ValueError("Invalid JSON format: expected list or dict with 'riders' key")
+
+
+def load_handicaps_from_json(json_path: str | Path) -> Handicaps:
+    """
+    Load the season's handicap minutes, or the defaults if there is no file.
+
+    Raises:
+        ValueError: If the file is not valid
+    """
+    json_path = Path(json_path)
+    if not json_path.exists():
+        return DEFAULT_HANDICAPS
+    return Handicaps.model_validate_json(json_path.read_bytes())
 
 
 def save_riders_to_json(registry: RiderRegistry, json_path: str | Path) -> None:

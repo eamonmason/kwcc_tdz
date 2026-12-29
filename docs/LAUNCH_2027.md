@@ -49,6 +49,7 @@ Confirmed by the club's 2027 announcement or by the site owner:
 
 Still to confirm:
 
+- the handicap minutes for each group in 2027. The site uses the defaults in step 5
 - whether a change of handicap applies to every stage or only from the stage it is made. The site can do either, as described in step 5
 - that a rider who signs up late takes the slowest time for each stage they missed. This is how the site works now
 
@@ -71,7 +72,25 @@ aws lambda invoke --function-name kwcc-tdz-data-fetcher-prod --invocation-type E
   --cli-binary-format raw-in-base64-out --payload '{"stage_override": "all"}' /tmp/all.json
 ```
 
-### If a handicap changes
+### If the minutes for a group change
+
+The default minutes are: A1 10, A2 5, A3 0, B1 15, B2 10, B3 4, B4 0. If these are right for the season, do nothing.
+
+To use others, save them as `data/handicaps.json`. Include all 7 groups, in minutes. Part minutes such as 4.5 are allowed:
+
+```json
+{"A1": 10, "A2": 5, "A3": 0, "B1": 15, "B2": 10, "B3": 4, "B4": 0}
+```
+
+Then upload the file. It is checked first, and is not uploaded if there is a mistake:
+
+```bash
+uv run python scripts/aws_setup.py upload-handicaps
+```
+
+The website updates at the next run, usually within 15 minutes. The new minutes apply to every stage of this season. Each season has its own file, and a season without one uses the defaults.
+
+### If a rider's handicap changes
 
 Choose one of these, then upload the riders again:
 

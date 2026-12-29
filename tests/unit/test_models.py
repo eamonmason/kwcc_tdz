@@ -5,6 +5,7 @@ from datetime import datetime
 import pytest
 
 from src.models import RiderRegistry
+from src.models.handicaps import DEFAULT_HANDICAPS
 from src.models.result import RaceResult, StageResult, format_time, parse_time
 from src.models.rider import Rider
 
@@ -47,33 +48,14 @@ class TestRider:
     )
     def test_handicap_seconds(self, handicap_group: str, expected_seconds: int) -> None:
         """Test handicap seconds for each group."""
-        rider = Rider(name="Test", zwiftpower_id="1", handicap_group=handicap_group)
-        assert rider.handicap_seconds == expected_seconds
-
-    @pytest.mark.parametrize(
-        "handicap_group,expected_display",
-        [
-            ("A1", "+10 min"),
-            ("A2", "+5 min"),
-            ("A3", "scratch"),
-            ("B1", "+15 min"),
-            ("B2", "+10 min"),
-            ("B3", "+4 min"),
-            ("B4", "scratch"),
-        ],
-    )
-    def test_handicap_display(self, handicap_group: str, expected_display: str) -> None:
-        """Test handicap display formatting."""
-        rider = Rider(name="Test", zwiftpower_id="1", handicap_group=handicap_group)
-        assert rider.handicap_display == expected_display
+        assert DEFAULT_HANDICAPS.seconds(handicap_group) == expected_seconds
 
     def test_null_handicap_group(self) -> None:
         """Test that riders can have null handicap group (uncategorized)."""
         rider = Rider(name="Test", zwiftpower_id="1", handicap_group=None)
         assert rider.handicap_group is None
         assert rider.race_group is None
-        assert rider.handicap_seconds == 0
-        assert rider.handicap_display == "uncategorized"
+        assert DEFAULT_HANDICAPS.seconds(None) == 0
 
 
 class TestRiderRegistry:

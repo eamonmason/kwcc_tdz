@@ -10,7 +10,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from src.config import get_tour_config, load_riders_from_csv
+from src.config import get_tour_config, load_handicaps_from_json, load_riders_from_csv
 from src.fetcher import (
     ZwiftPowerClient,
     fetch_event_results,
@@ -327,6 +327,7 @@ def fetch_all_stages(
         return
 
     rider_registry = load_riders_from_csv(RIDERS_CSV)
+    rider_registry.handicaps = load_handicaps_from_json(DATA_DIR / "handicaps.json")
     logger.info(f"Loaded {len(rider_registry.riders)} riders")
 
     # Get tour config

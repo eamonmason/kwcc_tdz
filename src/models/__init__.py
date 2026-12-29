@@ -1,5 +1,6 @@
 """Data models for KWCC Tour de Zwift."""
 
+from src.models.handicaps import DEFAULT_HANDICAPS, HANDICAP_GROUPS, Handicaps
 from src.models.penalty import (
     DEFAULT_PENALTY_CONFIG,
     PenaltyConfig,
@@ -8,7 +9,7 @@ from src.models.penalty import (
     format_penalty,
 )
 from src.models.result import RaceResult, StageResult, format_time, parse_time
-from src.models.rider import HANDICAPS, Rider, RiderRegistry
+from src.models.rider import Rider, RiderRegistry
 from src.models.standings import GCStanding, GCStandings, TourStandings
 from src.models.tour import (
     DEFAULT_COURSE_PENALTY_EVENTS,
@@ -24,7 +25,9 @@ __all__ = [  # noqa: RUF022
     # Rider models
     "Rider",
     "RiderRegistry",
-    "HANDICAPS",
+    "DEFAULT_HANDICAPS",
+    "HANDICAP_GROUPS",
+    "Handicaps",
     # Result models
     "RaceResult",
     "StageResult",

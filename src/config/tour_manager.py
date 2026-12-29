@@ -117,6 +117,7 @@ def get_tour_s3_paths(tour_id: str) -> dict[str, str]:
         "results_prefix": f"results/{tour_id}",
         "config_prefix": f"config/{tour_id}",
         "riders_key": f"config/{tour_id}/riders.json",
+        "handicaps_key": f"config/{tour_id}/handicaps.json",
         "event_ids_key": f"config/{tour_id}/event_ids.json",
         "tour_config_key": f"config/{tour_id}/tour.json",
     }

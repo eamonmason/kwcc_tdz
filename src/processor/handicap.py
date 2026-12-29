@@ -1,5 +1,6 @@
 """Handicap and penalty calculation and result processing."""
 
+from src.models.handicaps import DEFAULT_HANDICAPS, Handicaps
 from src.models.penalty import (
     DEFAULT_PENALTY_CONFIG,
     PenaltyConfig,
@@ -19,6 +20,7 @@ def apply_handicap_and_penalty(
     penalty_config: PenaltyConfig | None = None,
     penalty_events: list[PenaltyEvent] | None = None,
     race_penalty_seconds: int = 0,
+    handicaps: Handicaps = DEFAULT_HANDICAPS,
 ) -> StageResult:
     """
     Apply handicap and penalty adjustments to a race result.
@@ -29,6 +31,7 @@ def apply_handicap_and_penalty(
         penalty_config: Optional penalty configuration (legacy, used if penalty_events not provided)
         penalty_events: Optional list of penalty events for per-course penalties (preferred)
         race_penalty_seconds: Penalty for race events (vs rides)
+        handicaps: Handicap minutes for the season
 
     Returns:
         StageResult with handicap and penalty applied
@@ -70,7 +73,7 @@ def apply_handicap_and_penalty(
         race_group=rider.race_group,
         handicap_group=rider.handicap_group,
         raw_time_seconds=race_result.raw_time_seconds,
-        handicap_seconds=rider.handicap_seconds,
+        handicap_seconds=handicaps.seconds(rider.handicap_group),
         penalty_seconds=penalty_seconds,
         penalty_reason=penalty_reason,
         position=0,  # Will be calculated after sorting
@@ -158,6 +161,7 @@ def process_stage_results(
             penalty_config=penalty_config if penalty_events is None else None,
             penalty_events=penalty_events,
             race_penalty_seconds=race_penalty,
+            handicaps=rider_registry.handicaps,
         )
         stage_result.is_provisional = is_provisional
 

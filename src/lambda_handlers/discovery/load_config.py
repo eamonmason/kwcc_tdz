@@ -4,29 +4,14 @@ import json
 import logging
 import os
 
-from botocore.exceptions import ClientError
-
 from src.aws_clients import get_s3_client as _get_s3_client
 from src.aws_clients import get_secretsmanager_client as _get_secretsmanager_client
 from src.config import get_tour_config
 from src.json_types import JsonObject
-from src.models import RiderRegistry
+from src.persistence import load_rider_registry
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
-
-
-def load_riders_from_s3(bucket: str, key: str) -> RiderRegistry:
-    """Load rider registry from S3."""
-    try:
-        response = _get_s3_client().get_object(Bucket=bucket, Key=key)
-        data = json.loads(response["Body"].read().decode("utf-8"))
-        return RiderRegistry.model_validate(data)
-    except ClientError as e:
-        if e.response["Error"]["Code"] == "NoSuchKey":
-            logger.warning(f"Riders file not found: s3://{bucket}/{key}")
-            return RiderRegistry(riders=[])
-        raise
 
 
 def get_zwiftpower_credentials() -> tuple[str, str]:
@@ -64,8 +49,8 @@ def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
     try:
         # Load rider registry
         tour_config_prefix = get_tour_config().config_prefix
-        rider_registry = load_riders_from_s3(
-            data_bucket, f"{tour_config_prefix}/riders.json"
+        rider_registry = load_rider_registry(
+            _get_s3_client(), data_bucket, tour_config_prefix
         )
         if not rider_registry.riders:
             logger.error("No riders found in registry")

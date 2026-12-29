@@ -339,7 +339,7 @@ class TestHandicapChanges:
         )
         groups = [rider.as_of(s).handicap_group for s in STAGE_ORDER]
         assert groups == ["B1", "B1", "B2", "B2", "A3", "A3", "A3"]
-        assert rider.as_of("2").handicap_seconds == 600
+        assert rider.as_of("2").handicap_group == "B2"
         assert rider.as_of("4").race_group == "A"
 
     def test_blank_means_no_change(self, tmp_path: Path) -> None:

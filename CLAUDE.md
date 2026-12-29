@@ -105,6 +105,14 @@ fetched again once the event is 12 hours old. Riders added late are scored from 
 
 ## Handicap System
 
+These are the default minutes, set in `src/models/handicaps.py`. To use others for a season, upload `config/{tour_id}/handicaps.json` with the minutes for all 7 groups, such as `{"A1": 10, "A2": 5, "A3": 0, "B1": 15, "B2": 10, "B3": 4, "B4": 0}`. No deployment is needed:
+
+```bash
+uv run python scripts/aws_setup.py upload-handicaps --file data/handicaps.json
+```
+
+The minutes apply to the whole season, including earlier stages, and to the table on the home page. If the file is not valid, the fetcher and processor fail and raise the alarm, and the last standings stay on the website.
+
 | Group | Handicap Added |
 |-------|----------------|
 | A1    | +10 minutes    |
@@ -170,6 +178,7 @@ Example: Raw 45:10 (+1 min penalty = 46:10) beats raw 45:30 (no penalty = 45:30)
 ## S3 Config Files
 
 - `config/{tour_id}/riders.json` - Rider registry with handicap groups
+- `config/{tour_id}/handicaps.json` - Handicap minutes for each group (optional - see Handicap System)
 - `config/{tour_id}/event_ids.json` - ZwiftPower event IDs per stage (optional - system will auto-discover if missing)
 - `config/{tour_id}/event_timestamps.json` - Event start times for penalty calculation (populated by discovery)
 

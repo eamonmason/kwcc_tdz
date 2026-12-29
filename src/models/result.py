@@ -95,10 +95,10 @@ class StageResult(BaseModel):
         """Format handicap time."""
         if self.handicap_group is None:
             return "uncat"
-        minutes = self.handicap_seconds // 60
+        minutes = self.handicap_seconds / 60
         if minutes == 0:
             return "scratch"
-        return f"+{minutes}m"
+        return f"+{minutes:g}m"
 
     @computed_field
     @property
@@ -109,7 +109,7 @@ class StageResult(BaseModel):
         minutes = self.penalty_seconds // 60
         if minutes == 0:
             return f"+{self.penalty_seconds}s"
-        return f"+{minutes}m"
+        return f"+{minutes:g}m"
 
     @computed_field
     @property

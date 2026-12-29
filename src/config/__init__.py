@@ -1,6 +1,7 @@
 """Configuration loading and settings."""
 
 from src.config.loader import (
+    load_handicaps_from_json,
     load_riders_from_csv,
     load_riders_from_json,
     save_riders_to_json,
@@ -29,6 +30,7 @@ __all__ = [
     "get_tour_config",
     "get_tour_s3_paths",
     "load_event_ids",
+    "load_handicaps_from_json",
     "load_riders_from_csv",
     "load_riders_from_json",
     "load_tour_registry_from_json",

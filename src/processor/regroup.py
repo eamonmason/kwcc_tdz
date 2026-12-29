@@ -32,21 +32,22 @@ def apply_registry(
 
     Stored results hold the group and handicap from when they were fetched. If
     these then change, every stage must use the new ones. Otherwise the rider
-    would be in both groups. Raw times and penalties do not change. Results for
-    riders who are not in the list are returned as they are.
+    would be in both groups. Raw times and penalties do not change. Riders who
+    are not in the list keep their group, but take the season's handicap for it.
     """
     updated = []
     for result in results:
         rider = registry.get_by_zwiftpower_id(result.rider_id)
-        updated.append(
-            result.model_copy(update=_rider_fields(rider)) if rider else result
-        )
+        changes = _rider_fields(rider) if rider else {}
+        group = changes.get("handicap_group", result.handicap_group)
+        changes["handicap_seconds"] = registry.handicaps.seconds(group)
+        updated.append(result.model_copy(update=changes))
     return updated
 
 
 def results_for_gc(
     stage_results: dict[str, GroupedResults],
-    registry: RiderRegistry | None,
+    registry: RiderRegistry,
     stage: str | None,
 ) -> tuple[dict[str, list[StageResult]], dict[str, list[StageResult]]]:
     """
@@ -56,19 +57,17 @@ def results_for_gc(
     All their results count in that group, so nobody is in both groups. A stage
     page can show an earlier group, if the rider's handicap has since changed.
     """
-    riders = registry.as_of(stage) if registry and stage else registry
+    riders = registry.as_of(stage) if stage else registry
     group_a: dict[str, list[StageResult]] = {}
     group_b: dict[str, list[StageResult]] = {}
     for number, groups in stage_results.items():
-        results = [result for group in groups for result in group]
-        if riders:
-            results = apply_registry(results, riders)
+        results = apply_registry([r for group in groups for r in group], riders)
         group_a[number], group_b[number], _ = split_and_rank(results)
     return group_a, group_b
 
 
 def parse_manual_result(
-    entry: object, stage: str, registry: RiderRegistry | None
+    entry: object, stage: str, registry: RiderRegistry
 ) -> StageResult:
     """
     Read a manual result entered by hand.
@@ -86,7 +85,7 @@ def parse_manual_result(
     if not rider_id or raw_time <= 0:
         raise ValueError("rider_id and raw_time_seconds are required")
 
-    rider = registry.get_by_zwiftpower_id(rider_id) if registry else None
+    rider = registry.get_by_zwiftpower_id(rider_id)
     if rider is None:
         rider = Rider(
             name=entry.get("rider_name") or rider_id,
@@ -105,6 +104,7 @@ def parse_manual_result(
         penalty_reason=entry.get("penalty_reason") or "",
         event_id=str(entry.get("event_id") or ""),
         timestamp=entry.get("timestamp") or None,
+        handicap_seconds=registry.handicaps.seconds(rider.handicap_group),
         **_rider_fields(rider),
     )
 
@@ -114,7 +114,6 @@ def _rider_fields(rider: Rider) -> dict[str, Any]:
         "rider_name": rider.name,
         "race_group": rider.race_group,
         "handicap_group": rider.handicap_group,
-        "handicap_seconds": rider.handicap_seconds,
         "guest": rider.guest,
         "gender": rider.gender,
     }

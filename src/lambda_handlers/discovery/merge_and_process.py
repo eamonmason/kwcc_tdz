@@ -5,8 +5,6 @@ import logging
 import os
 from datetime import UTC, datetime
 
-from botocore.exceptions import ClientError
-
 from src.aws_clients import get_lambda_client as _get_lambda_client
 from src.aws_clients import get_s3_client as _get_s3_client
 from src.aws_clients import get_secretsmanager_client as _get_secretsmanager_client
@@ -14,8 +12,8 @@ from src.config import get_tour_config
 from src.fetcher import ZwiftPowerClient, fetch_stage_results
 from src.fetcher.events import find_tdz_race_events_with_timestamps
 from src.json_types import JsonObject
-from src.models import DEFAULT_PENALTY_CONFIG, RiderRegistry, StageResult
-from src.persistence import RawEventStore
+from src.models import DEFAULT_PENALTY_CONFIG, StageResult
+from src.persistence import RawEventStore, load_rider_registry
 from src.processor import process_stage_results
 
 logger = logging.getLogger()
@@ -32,19 +30,6 @@ def get_zwiftpower_credentials() -> tuple[str, str]:
     secret = json.loads(response["SecretString"])
 
     return str(secret.get("username", "")), str(secret.get("password", ""))
-
-
-def load_riders_from_s3(bucket: str, key: str) -> RiderRegistry:
-    """Load rider registry from S3."""
-    try:
-        response = _get_s3_client().get_object(Bucket=bucket, Key=key)
-        data = json.loads(response["Body"].read().decode("utf-8"))
-        return RiderRegistry.model_validate(data)
-    except ClientError as e:
-        if e.response["Error"]["Code"] == "NoSuchKey":
-            logger.warning(f"Riders file not found: s3://{bucket}/{key}")
-            return RiderRegistry(riders=[])
-        raise
 
 
 def save_results_to_s3(
@@ -148,8 +133,8 @@ def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
 
         # 2. Process each stage with updated event store
         tour_config = get_tour_config()
-        rider_registry = load_riders_from_s3(
-            bucket, f"{tour_config.config_prefix}/riders.json"
+        rider_registry = load_rider_registry(
+            _get_s3_client(), bucket, tour_config.config_prefix
         )
         username, password = get_zwiftpower_credentials()
 
