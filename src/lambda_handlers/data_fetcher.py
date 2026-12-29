@@ -50,7 +50,7 @@ def get_zwiftpower_credentials() -> tuple[str, str]:
     return str(secret.get("username", "")), str(secret.get("password", ""))
 
 
-def load_event_ids_from_s3(bucket: str, key: str) -> dict[str, list[str]]:
+def load_event_ids_from_s3(bucket: str, key: str) -> dict[str, list[str | int]]:
     """Load manually configured event IDs for a tour from S3."""
     try:
         response = s3_client.get_object(Bucket=bucket, Key=key)
@@ -119,12 +119,11 @@ def invoke_processor_lambda() -> None:
 def find_stage_event_ids(
     client: ZwiftPowerClient,
     stage: Stage,
-    event_ids: dict[str, list[str]],
+    event_ids: dict[str, list[str | int]],
     all_events: dict[str, JsonObject],
 ) -> list[str]:
     """Get the events for a stage: the configured ones, or else discovered ones."""
-    # Stages such as 1a and 1b can share one list, under "1"
-    configured = event_ids.get(stage.number) or event_ids.get(stage.number[0])
+    configured = stage.get_configured_events(event_ids)
     if configured:
         return configured
 
@@ -170,7 +169,7 @@ def process_single_stage(
     stage: Stage,
     data_bucket: str,
     tour_id: str,
-    event_ids: dict[str, list[str]],
+    event_ids: dict[str, list[str | int]],
     event_timestamps: dict[str, datetime],
     event_names: dict[str, str],
     all_events: dict[str, JsonObject],
@@ -308,7 +307,11 @@ def handler(event: JsonObject, context: object) -> JsonObject:  # noqa: ARG001
         cache = EventResultsCache(data_bucket, tour_id)
 
         with ZwiftPowerClient(username, password, results_cache=cache) as client:
-            signed_in = client.authenticate()
+            try:
+                signed_in = client.authenticate()
+            except Exception as e:
+                logger.error(f"ZwiftPower sign-in error: {e}")
+                signed_in = False
             if not signed_in:
                 logger.error("ZwiftPower sign-in failed, trying without it")
 

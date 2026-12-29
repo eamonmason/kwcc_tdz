@@ -65,6 +65,8 @@ Save a CSV file as `data/riders.csv` with these columns: `Name`, `ZwiftPower ID`
 uv run python scripts/aws_setup.py upload-riders
 ```
 
+If there is a different rider list in the project's main folder, nothing is uploaded. Delete the old one, or add `--file data/riders.csv`.
+
 To score stages that closed before a rider was added:
 
 ```bash

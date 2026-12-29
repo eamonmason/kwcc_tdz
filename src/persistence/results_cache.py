@@ -3,12 +3,13 @@
 import json
 import logging
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import boto3
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from src.json_types import JsonObject
+from src.models.penalty import as_utc
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
@@ -39,12 +40,22 @@ KEPT_FIELDS = (
 )
 
 
+class StoredResults(NamedTuple):
+    """An event's results, and when they were fetched."""
+
+    fetched_at: datetime
+    results: list[JsonObject]
+
+
 class EventResultsCache:
     """
     Store event results in S3, so each run only fetches recent events.
 
     Every rider is stored, not only registered ones. A rider added to the
     registry later is therefore picked up from events already captured.
+
+    A copy that cannot be read counts as missing, and one that cannot be saved is
+    logged. Neither may stop results from ZwiftPower being used.
     """
 
     def __init__(
@@ -70,16 +81,20 @@ class EventResultsCache:
             self._s3_client = boto3.client("s3")
         return self._s3_client
 
-    def _load(self, event_id: str) -> JsonObject | None:
+    def _load(self, event_id: str) -> StoredResults | None:
+        key = f"{self.prefix}/{event_id}.json"
         try:
-            response = self.s3_client.get_object(
-                Bucket=self.bucket, Key=f"{self.prefix}/{event_id}.json"
+            response = self.s3_client.get_object(Bucket=self.bucket, Key=key)
+            stored = json.loads(response["Body"].read())
+            return StoredResults(
+                as_utc(datetime.fromisoformat(stored["fetched_at"])),
+                list(stored["results"]),
             )
-            return json.loads(response["Body"].read())
-        except ClientError as e:
-            if e.response["Error"]["Code"] == "NoSuchKey":
-                return None
-            raise
+        except self.s3_client.exceptions.NoSuchKey:
+            return None
+        except (BotoCoreError, ClientError, KeyError, TypeError, ValueError) as e:
+            logger.error(f"Could not read s3://{self.bucket}/{key}: {e!r}")
+            return None
 
     def get_current(self, event_id: str) -> list[JsonObject] | None:
         """Get stored results if there is no need to fetch them again."""
@@ -87,30 +102,29 @@ class EventResultsCache:
         if stored is None:
             return None
 
-        fetched_at = datetime.fromisoformat(stored["fetched_at"])
         started_at = self.event_times.get(event_id)
-        settled = started_at and fetched_at >= started_at + SETTLE_PERIOD
-        fresh = datetime.now(UTC) - fetched_at <= FRESH_PERIOD
-        return stored["results"] if settled or fresh else None
+        settled = started_at and stored.fetched_at >= started_at + SETTLE_PERIOD
+        fresh = datetime.now(UTC) - stored.fetched_at <= FRESH_PERIOD
+        return stored.results if settled or fresh else None
 
     def get_last_known(self, event_id: str) -> list[JsonObject] | None:
         """Get stored results however old, for when ZwiftPower is unavailable."""
         stored = self._load(event_id)
-        return stored["results"] if stored else None
+        return stored.results if stored else None
 
     def save(self, event_id: str, results: list[JsonObject]) -> None:
         """Store an event's results."""
-        self.s3_client.put_object(
-            Bucket=self.bucket,
-            Key=f"{self.prefix}/{event_id}.json",
-            Body=json.dumps(
-                {
-                    "fetched_at": datetime.now(UTC).isoformat(),
-                    "results": [
-                        {k: r[k] for k in KEPT_FIELDS if k in r} for r in results
-                    ],
-                },
-                separators=(",", ":"),
-            ),
-            ContentType="application/json",
-        )
+        key = f"{self.prefix}/{event_id}.json"
+        data = {
+            "fetched_at": datetime.now(UTC).isoformat(),
+            "results": [{k: r[k] for k in KEPT_FIELDS if k in r} for r in results],
+        }
+        try:
+            self.s3_client.put_object(
+                Bucket=self.bucket,
+                Key=key,
+                Body=json.dumps(data, separators=(",", ":")),
+                ContentType="application/json",
+            )
+        except (BotoCoreError, ClientError) as e:
+            logger.error(f"Could not save s3://{self.bucket}/{key}: {e!r}")

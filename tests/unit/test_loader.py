@@ -353,6 +353,11 @@ class TestHandicapChanges:
             (",Handicap Group From Stage 2", "B1,B9"),
             (",Handicap Group From Stage 2", ",B1"),
             (",Handicap Group From Stage 7", "B1,"),
+            (",Handicap Group From 2", "B1,B3"),
+            (",Handicap Group Stage 2", "B1,B3"),
+            (",Handicap From Stage 2", "B1,B3"),
+            (",New group from stage 2", "B1,B3"),
+            (",Handicap Group From Stage 2,Handicap Group From Stage2", "B1,B3,B2"),
         ],
     )
     def test_mistake_stops_the_upload(
@@ -360,6 +365,27 @@ class TestHandicapChanges:
     ) -> None:
         with pytest.raises(ValueError):
             self._load(tmp_path, columns, row)
+
+    @pytest.mark.parametrize(
+        "heading",
+        [
+            "Handicap Group From Stage2",
+            "handicap group from stage 2",
+            "Handicap  Group From Stage 2 ",
+            "Handicap Group - From Stage: 2",
+        ],
+    )
+    def test_small_differences_in_the_heading_are_allowed(
+        self, tmp_path: Path, heading: str
+    ) -> None:
+        rider = self._load(tmp_path, f",{heading}", "B1,B3")
+        assert rider.handicap_from == {"2": "B3"}
+
+    def test_other_columns_are_ignored(self, tmp_path: Path) -> None:
+        rider = self._load(
+            tmp_path, ",ZP Racing Score,Raced TDZ before? Y/N", "B1,500,Y"
+        )
+        assert (rider.handicap_group, rider.handicap_from) == ("B1", {})
 
     def test_mistake_in_the_stored_list_is_ignored(self) -> None:
         rider = Rider.model_validate(

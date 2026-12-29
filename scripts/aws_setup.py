@@ -18,6 +18,9 @@ DATA_BUCKET = "kwcc-tdz-2026-data-prod"
 SECRET_NAME = "kwcc-tdz/zwiftpower-credentials-prod"
 REGION = "eu-west-1"
 
+# Where the rider list can be. The first is the one in the launch checklist
+RIDERS_FILES = (Path("data/riders.csv"), Path("KW TDZ sign on 2027 - Sheet1.csv"))
+
 
 def run_command(cmd: list[str], capture: bool = False) -> str | None:
     """Run a shell command."""
@@ -30,15 +33,31 @@ def run_command(cmd: list[str], capture: bool = False) -> str | None:
     return result.stdout.strip() if capture else None
 
 
-def upload_riders(bucket: str) -> bool:
+def find_riders_csv() -> Path | None:
+    """Find the rider list, or return None if there is not exactly one."""
+    found = [path for path in RIDERS_FILES if path.exists()]
+    if not found:
+        logger.error(f"Cannot find the rider list: {RIDERS_FILES[0]}")
+        return None
+    if len({path.read_bytes() for path in found}) > 1:
+        logger.error(
+            "Not uploaded, because there are two different rider lists: "
+            f"{' and '.join(map(str, found))}. Delete the old one, or choose one "
+            "with: upload-riders --file"
+        )
+        return None
+    return found[0]
+
+
+def upload_riders(bucket: str, riders_file: Path | None = None) -> bool:
     """Convert CSV riders to JSON and upload to S3."""
     from src.config import get_tour_config, load_riders_from_csv
 
-    csv_path = Path("KW TDZ sign on 2027 - Sheet1.csv")
+    csv_path = riders_file or find_riders_csv()
+    if csv_path is None:
+        return False
     if not csv_path.exists():
-        csv_path = Path("data/riders.csv")
-    if not csv_path.exists():
-        logger.error("Cannot find riders CSV file")
+        logger.error(f"Riders file not found: {csv_path}")
         return False
 
     logger.info(f"Loading riders from {csv_path}...")
@@ -183,6 +202,9 @@ def main() -> None:
         "upload-riders", help="Upload rider registry to S3"
     )
     upload_riders_parser.add_argument("--bucket", default=DATA_BUCKET, help="S3 bucket")
+    upload_riders_parser.add_argument(
+        "--file", type=Path, help=f"Rider list (default: {RIDERS_FILES[0]})"
+    )
 
     # upload-handicaps command
     upload_handicaps_parser = subparsers.add_parser(
@@ -236,7 +258,7 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.command == "upload-riders":
-        success = upload_riders(args.bucket)
+        success = upload_riders(args.bucket, args.file)
         sys.exit(0 if success else 1)
 
     elif args.command == "upload-handicaps":

@@ -1,6 +1,7 @@
 """Tour de Zwift stage configuration."""
 
 import re
+from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 
 from pydantic import BaseModel, Field, computed_field
@@ -252,6 +253,22 @@ class Stage(BaseModel):
         if self.courses:
             return self.courses[0].elevation_m
         return self.elevation_m or 0
+
+    def is_selected_by(self, number: str) -> bool:
+        """Check a stage number, where "1" means every part of stage 1."""
+        return number in (self.number, self.number[0])
+
+    def get_configured_events(
+        self, event_ids: Mapping[str, Sequence[str | int]]
+    ) -> list[str]:
+        """
+        Get this stage's event IDs from event_ids.json.
+
+        Stages such as 1a and 1b can share one list, under "1". IDs can be written
+        with or without quotes.
+        """
+        found = event_ids.get(self.number) or event_ids.get(self.number[0]) or []
+        return [str(event_id) for event_id in found]
 
     def get_course_for_event(self, event_id: str) -> Course | None:
         """Find which course an event_id belongs to."""

@@ -1,6 +1,7 @@
 """Load rider configuration from CSV file."""
 
 import csv
+import re
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -8,7 +9,7 @@ from src.models.handicaps import DEFAULT_HANDICAPS, Handicaps
 from src.models.rider import Rider, RiderRegistry
 from src.models.tour import STAGE_ORDER
 
-CHANGE_COLUMN = "Handicap Group From Stage "
+CHANGE_COLUMN = "Handicap Group From Stage 2"
 
 
 def load_riders_from_csv(csv_path: str | Path) -> RiderRegistry:
@@ -108,14 +109,33 @@ def load_riders_from_csv(csv_path: str | Path) -> RiderRegistry:
 
 
 def _get_change_columns(names: Iterable[str]) -> dict[str, str]:
-    """Get the columns that hold a later handicap group, by stage."""
-    columns = {}
+    """
+    Get the columns that hold a later handicap group, by stage.
+
+    Raises:
+        ValueError: If a heading looks like one of these but is not usable. If it
+            were ignored, the change would be missing from the standings.
+    """
+    columns: dict[str, str] = {}
     for name in names:
-        if name.strip().lower().startswith(CHANGE_COLUMN.lower()):
-            stage = name.strip()[len(CHANGE_COLUMN) :].strip().lower()
-            if stage not in STAGE_ORDER:
-                raise ValueError(f"No such stage: {name!r}")
-            columns[stage] = name
+        # Spaces, punctuation and capital letters make no difference
+        heading = re.sub(r"[^a-z0-9.]", "", name.lower())
+        is_change = heading.startswith("handicapgroup") or (
+            "stage" in heading and ("handicap" in heading or "group" in heading)
+        )
+        if not is_change or heading == "handicapgroup":
+            continue
+
+        stage = heading.removeprefix("handicapgroupfromstage")
+        if stage not in STAGE_ORDER:
+            raise ValueError(
+                f"Column {name!r} is not usable. For a change of handicap, use a "
+                f"heading such as {CHANGE_COLUMN!r}, with one of these stages: "
+                f"{', '.join(STAGE_ORDER)}"
+            )
+        if stage in columns:
+            raise ValueError(f"Two columns for stage {stage}: {name!r}")
+        columns[stage] = name
     return columns
 
 

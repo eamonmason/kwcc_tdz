@@ -18,7 +18,7 @@ from src.fetcher import (
 )
 from src.json_types import JsonObject
 from src.models import DEFAULT_PENALTY_CONFIG, RaceResult, RiderRegistry, StageResult
-from src.models.tour import STAGE_ORDER, TourConfig
+from src.models.tour import TourConfig
 from src.processor import process_stage_results
 
 logging.basicConfig(
@@ -42,7 +42,7 @@ def load_event_ids() -> dict[str, list[str]]:
         with EVENT_IDS_FILE.open() as f:
             data = json.load(f)
             # Skip non-stage keys (like _comment, _instructions)
-            # Stage numbers can be "1", "2", "3.1", "3.2", etc.
+            # Stage numbers can be "1a", "2", or "1" for both 1a and 1b
             return {k: v for k, v in data.items() if k[0].isdigit()}
     return {}
 
@@ -217,6 +217,7 @@ def fetch_stage_from_zwiftpower(
     rider_registry: RiderRegistry,
     use_cache: bool = True,
     stage_is_complete: bool = False,
+    option_letter: str | None = None,
 ) -> list[RaceResult]:
     """Fetch results for a stage from ZwiftPower.
 
@@ -227,6 +228,8 @@ def fetch_stage_from_zwiftpower(
         rider_registry: Registry of KWCC riders
         use_cache: Whether to use cached results
         stage_is_complete: Whether the stage has ended (past end_date)
+        option_letter: Route letter that counts. Stages 1a and 1b share events, so
+            this is what tells them apart
 
     Returns:
         List of race results for KWCC riders
@@ -282,6 +285,7 @@ def fetch_stage_from_zwiftpower(
                 stage_number,
                 rider_registry,
                 event_timestamp=event_ts,
+                category_filter=option_letter,
             )
             logger.info(f"Got {len(results)} KWCC results from event {event_id}")
 
@@ -335,7 +339,13 @@ def fetch_all_stages(
 
     # Determine which stages to fetch
     if stages:
-        stages_to_fetch = [s for s in tour_config.stages if s.number in stages]
+        for number in stages:
+            if not any(s.is_selected_by(number) for s in tour_config.stages):
+                logger.error(f"No such stage: {number}")
+                return
+        stages_to_fetch = [
+            s for s in tour_config.stages if any(s.is_selected_by(n) for n in stages)
+        ]
     else:
         # Fetch all stages up to current
         today = date.today()
@@ -364,7 +374,7 @@ def fetch_all_stages(
 
         # Fetch each stage
         for stage in stages_to_fetch:
-            stage_event_ids = event_ids.get(stage.number, [])
+            stage_event_ids = stage.get_configured_events(event_ids)
 
             if not stage_event_ids:
                 logger.warning(f"No event IDs for Stage {stage.number}")
@@ -373,6 +383,7 @@ def fetch_all_stages(
             logger.info(f"Fetching Stage {stage.number}: {stage.name}")
 
             # Fetch raw results
+            course = stage.primary_course
             race_results = fetch_stage_from_zwiftpower(
                 client,
                 stage.number,
@@ -380,6 +391,7 @@ def fetch_all_stages(
                 rider_registry,
                 use_cache=not force_refresh,
                 stage_is_complete=stage.is_complete,
+                option_letter=course.option_letter if course else None,
             )
 
             if not race_results:
@@ -420,7 +432,7 @@ Examples:
   # Set event IDs manually (find them on ZwiftPower)
   uv run python scripts/fetch_zwiftpower.py --set-event-ids '{"1": ["4905273", "4905274"]}'
 
-  # Fetch results for stage 1 using configured event IDs
+  # Fetch results for stages 1a and 1b, which share event IDs under "1"
   uv run python scripts/fetch_zwiftpower.py --stages 1
 
   # Force refresh cached data
@@ -453,7 +465,8 @@ How to find event IDs:
         "-s",
         type=str,
         nargs="+",
-        help="Specific stages to fetch (e.g., 1 2 3.1 3.2, default: all available)",
+        help="Stages to fetch (e.g., 1a 2, or 1 for both 1a and 1b, default: all "
+        "available)",
     )
     parser.add_argument(
         "--force",
@@ -476,7 +489,8 @@ How to find event IDs:
         "--add-event",
         nargs=2,
         metavar=("STAGE", "EVENT_ID"),
-        help="Add a single event ID to a stage (e.g., --add-event 1 4905273)",
+        help="Add an event ID to a stage (e.g., --add-event 1 4905273, where 1 is "
+        "both 1a and 1b)",
     )
     parser.add_argument(
         "--show-config",
@@ -491,12 +505,9 @@ How to find event IDs:
         event_ids = load_event_ids()
         print("\nConfigured Event IDs:")
         print("-" * 40)
-        for stage in STAGE_ORDER:
-            ids = event_ids.get(stage, [])
-            if ids:
-                print(f"Stage {stage}: {', '.join(ids)}")
-            else:
-                print(f"Stage {stage}: (not configured)")
+        for stage in get_tour_config().stages:
+            ids = stage.get_configured_events(event_ids)
+            print(f"Stage {stage.number}: {', '.join(ids) or '(not configured)'}")
         print("-" * 40)
         print(f"\nConfig file: {EVENT_IDS_FILE}")
         return
@@ -516,7 +527,7 @@ How to find event IDs:
 
     # Add single event
     if args.add_event:
-        stage = args.add_event[0]  # Keep as string (e.g., "1", "3.1", "3.2")
+        stage = args.add_event[0]  # Keep as string (e.g., "1", "1a", "2")
         event_id = args.add_event[1]
         event_ids = load_event_ids()
         if stage not in event_ids:

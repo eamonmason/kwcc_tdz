@@ -5,59 +5,17 @@ import re
 from datetime import datetime
 
 from src.fetcher.client import ZwiftPowerClient
+from src.fetcher.feed import (
+    get_category,
+    get_finish_time,
+    get_rider_id,
+    parse_feed_number,
+)
 from src.models.result import RaceResult, parse_time
 from src.models.rider import RiderRegistry
 from src.models.tour import Course
 
 logger = logging.getLogger(__name__)
-
-# A longer time than this is a fault in the feed, such as milliseconds
-MAX_RIDE_SECONDS = 24 * 60 * 60
-
-
-def _first(value: object) -> object:
-    """Get the value from a feed field, which can be a list of [value, flag]."""
-    if isinstance(value, list):
-        return value[0] if value else None
-    return value
-
-
-def _number(value: object) -> float | None:
-    """Read a number, or return None if it is anything else."""
-    value = _first(value)
-    if not isinstance(value, (str, int, float)):
-        return None
-    try:
-        return float(value)
-    except ValueError:
-        return None
-
-
-def parse_feed_time(value: object) -> int | None:
-    """
-    Read a finish time from the feed, in whole seconds.
-
-    Part seconds are dropped, not rounded.
-
-    Returns:
-        The time, or None if there is no valid finish time (such as a DNF)
-    """
-    value = _first(value)
-    if isinstance(value, str) and ":" in value:
-        try:
-            seconds: float | None = parse_time(value.split(".")[0])
-        except ValueError:
-            return None
-    else:
-        seconds = _number(value)
-
-    # The first check is also false for "not a number"
-    if seconds is None or not seconds >= 1:
-        return None
-    if seconds > MAX_RIDE_SECONDS:
-        logger.warning(f"Ignored a finish time that is too long: {value!r}")
-        return None
-    return int(seconds)
 
 
 def fetch_event_results(
@@ -143,25 +101,18 @@ def _fetch_results_json(
         results = []
         for index, entry in enumerate(entries, 1):
             try:
-                rider_id = str(entry.get("zwid") or "")
-                raw_time = parse_feed_time(entry.get("time", entry.get("t")))
+                rider_id = get_rider_id(entry)
+                raw_time = get_finish_time(entry)
                 if not rider_id or raw_time is None:
                     continue
 
                 # Scoring does not use these, so a bad value must not lose the time
                 rider_name = entry.get("name") or entry.get("n") or ""
                 position = int(
-                    _number(entry.get("pos", entry.get("position"))) or index
+                    parse_feed_number(entry.get("pos", entry.get("position"))) or index
                 )
-                heart_rate = _number(entry.get("avg_hr", entry.get("hr")))
-                power = _number(entry.get("avg_power", entry.get("avg")))
-
-                # Get category from multiple possible field names
-                # ZwiftPower API uses different field names in different contexts.
-                # Leave it empty if missing: the letter decides which route counts
-                category = (
-                    entry.get("category") or entry.get("cat") or entry.get("c") or ""
-                )
+                heart_rate = parse_feed_number(entry.get("avg_hr", entry.get("hr")))
+                power = parse_feed_number(entry.get("avg_power", entry.get("avg")))
 
                 result = RaceResult(
                     rider_id=rider_id,
@@ -172,7 +123,7 @@ def _fetch_results_json(
                     raw_time_seconds=raw_time,
                     finish_position=max(position, 1),
                     timestamp=event_timestamp,
-                    category=category,
+                    category=get_category(entry),
                     power_avg=power,
                     heart_rate_avg=int(heart_rate) if heart_rate else None,
                 )

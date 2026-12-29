@@ -276,7 +276,7 @@ Local scripts exist for development and testing without AWS:
 cp .env.example .env
 # Edit .env with your ZWIFTPOWER_USERNAME and ZWIFTPOWER_PASSWORD
 
-# 2. Configure event IDs (one-time setup)
+# 2. Configure event IDs (one-time setup). Use 1 for both 1a and 1b, which share events
 uv run python scripts/fetch_zwiftpower.py --show-config
 uv run python scripts/fetch_zwiftpower.py --add-event 1 <EVENT_ID>
 

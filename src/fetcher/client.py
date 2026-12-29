@@ -11,8 +11,11 @@ from bs4 import BeautifulSoup
 from src.fetcher.exceptions import (
     ZwiftPowerAuthError,
     ZwiftPowerConnectionError,
+    ZwiftPowerError,
+    ZwiftPowerParseError,
     ZwiftPowerRateLimitError,
 )
+from src.fetcher.feed import has_usable_result
 
 if TYPE_CHECKING:
     from src.persistence import EventResultsCache
@@ -291,10 +294,16 @@ class ZwiftPowerClient:
             except Exception as e:
                 logger.debug(f"Endpoint {path} failed: {e}")
                 continue
-            if isinstance(data, dict) and "data" in data:
+            if not isinstance(data, dict) or "data" not in data:
+                continue
+            found = data["data"]
+            if not found:
                 answered = True
-                if data["data"]:
-                    return data["data"]
+            elif isinstance(found, list):
+                # A list with nothing usable in it is a fault, not "no data"
+                rows = [row for row in found if isinstance(row, dict)]
+                if rows:
+                    return rows
 
         if not answered:
             raise ZwiftPowerConnectionError(f"No usable response from {paths}")
@@ -324,8 +333,9 @@ class ZwiftPowerClient:
         """
         Get results for a specific event, from the results cache if current.
 
-        If ZwiftPower fails, the last results captured are used, so that riders
-        do not disappear from the published results.
+        If ZwiftPower fails, or none of its results can be read, the last results
+        captured are used, so that riders do not disappear from the published
+        results.
 
         Args:
             event_id: ZwiftPower event ID
@@ -334,7 +344,7 @@ class ZwiftPowerClient:
             List of result dictionaries
 
         Raises:
-            ZwiftPowerConnectionError: If there are no results from any source
+            ZwiftPowerError: If there are no results from any source
         """
         event_id = str(event_id)
         cache = self.results_cache
@@ -351,7 +361,12 @@ class ZwiftPowerClient:
                     f"/api3.php?do=event_results&zid={event_id}",
                 ]
             )
-        except ZwiftPowerConnectionError:
+            if results and not has_usable_result(results):
+                raise ZwiftPowerParseError(
+                    f"No usable result in event {event_id}: {len(results)} rows"
+                )
+        except ZwiftPowerError as e:
+            logger.warning(f"Could not get results for event {event_id}: {e}")
             self.results_failed += 1
             last_known = cache.get_last_known(event_id) if cache else None
             if last_known is None:

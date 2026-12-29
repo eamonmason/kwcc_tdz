@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 from src.fetcher.client import ZwiftPowerClient
-from src.fetcher.results import _fetch_results_json, parse_feed_time
+from src.fetcher.feed import parse_feed_time
+from src.fetcher.results import _fetch_results_json
 from src.json_types import JsonObject
 from src.models.handicaps import DEFAULT_HANDICAPS, HANDICAP_GROUPS, Handicaps
 from src.models.penalty import PenaltyEvent, calculate_penalty_from_events
