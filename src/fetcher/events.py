@@ -14,7 +14,6 @@ logger = logging.getLogger(__name__)
 def search_events_api(
     client: ZwiftPowerClient,
     search_term: str = "Tour de Zwift",
-    days: int = 7,
 ) -> list[JsonObject]:
     """
     Search for events using ZwiftPower API.
@@ -25,16 +24,15 @@ def search_events_api(
     Args:
         client: ZwiftPower client
         search_term: Event name to search for
-        days: Number of days to look back
 
     Returns:
         List of event dictionaries
     """
-    logger.info(f"Searching events via API for '{search_term}' (past {days} days)")
+    logger.info(f"Searching events via API for '{search_term}'")
     events = []
 
     # Use the client's method to get events with results
-    all_events = client.get_events_with_results(days=days)
+    all_events = client.get_events_with_results()
     logger.info(f"Got {len(all_events)} events from API")
 
     # Filter for matching events
@@ -339,18 +337,12 @@ def find_tdz_race_events_with_timestamps(
         logger.info(f"Using {len(preloaded_events)} pre-loaded events")
         events = preloaded_events
     else:
-        # Calculate days to look back
-        days_since_start = (datetime.now(UTC) - start).days + 1
-        days_to_search = min(max(days_since_start, 7), 14)
-
         # Search using the API (uses cached events list)
-        events = search_events_api(client, "Tour de Zwift", days=days_to_search)
+        events = search_events_api(client, "Tour de Zwift")
 
         # Also search for "Stage X" specifically
         if not events:
-            events = search_events_api(
-                client, f"Stage {stage_number}", days=days_to_search
-            )
+            events = search_events_api(client, f"Stage {stage_number}")
 
         if not events:
             # Fall back to HTML search

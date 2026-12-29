@@ -26,6 +26,10 @@ ZWIFTPOWER_BASE_URL = "https://zwiftpower.com"
 OAUTH_LOGIN_URL = (
     "https://zwiftpower.com/ucp.php?mode=login&login=external&oauth_service=oauthzpsso"
 )
+EVENT_LISTS = (
+    "/cache3/lists/0_zwift_event_list_results_7.json",
+    "/api3.php?do=zwift_event_list_results",
+)
 DEFAULT_TIMEOUT = 30.0
 MAX_RETRIES = 3
 RETRY_DELAY = 5.0
@@ -322,25 +326,34 @@ class ZwiftPowerClient:
             raise ZwiftPowerConnectionError(f"No usable response from {paths}")
         return []
 
-    def get_events_with_results(self, days: int = 7) -> list[dict[str, Any]]:
+    def get_events_with_results(self) -> list[dict[str, Any]]:
         """
-        Get list of events with results from the past N days.
+        Get the events with results from the past 7 days.
 
-        Args:
-            days: Number of days to look back (default 7)
+        ZwiftPower has a live list of the last 3 days, and a list of the last 7
+        days that is made about once an hour. The live one has new events
+        sooner. The other finds events missed if the fetcher was not running.
 
         Returns:
             List of event dictionaries
 
         Raises:
-            ZwiftPowerConnectionError: If the list could not be read
+            ZwiftPowerConnectionError: If neither list could be read
         """
-        return self._get_data(
-            [
-                f"/cache3/lists/0_zwift_event_list_results_{days}.json",
-                f"/api3.php?do=zwift_event_list_results&DAYS={days}",
-            ]
-        )
+        events: dict[str, dict[str, Any]] = {}
+        errors = []
+        for path in EVENT_LISTS:
+            try:
+                rows = self._get_data([path])
+            except ZwiftPowerConnectionError as e:
+                logger.warning(f"Could not read an event list: {e}")
+                errors.append(e)
+                continue
+            events.update({str(row["zid"]): row for row in rows if row.get("zid")})
+
+        if len(errors) == len(EVENT_LISTS):
+            raise errors[0]
+        return list(events.values())
 
     def get_event_results(self, event_id: str | int) -> list[dict[str, Any]]:
         """
