@@ -2,6 +2,7 @@
 """Script to set up AWS resources with initial configuration."""
 
 import argparse
+import csv
 import getpass
 import json
 import logging
@@ -22,6 +23,8 @@ REGION = "eu-west-1"
 
 # Where the rider list can be. The first is the one in the launch checklist
 RIDERS_FILES = (Path("data/riders.csv"), Path("KW TDZ sign on 2027 - Sheet1.csv"))
+
+RIDER_HEADINGS = ("Name", "ZwiftPower ID", "Handicap Group")
 
 
 def run_command(cmd: list[str], capture: bool = False) -> str | None:
@@ -51,6 +54,40 @@ def find_riders_csv() -> Path | None:
     return found[0]
 
 
+def check_riders(csv_path: Path, rider_ids: set[str]) -> bool:
+    """
+    Check that a rider list was read properly, and say which lines were left out.
+
+    Args:
+        csv_path: The rider list
+        rider_ids: ZwiftPower IDs of the riders that were read from it
+
+    Returns:
+        Whether the list can be uploaded. An empty one would take every rider off
+        the website
+    """
+    with csv_path.open(encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f)
+        missing = [h for h in RIDER_HEADINGS if h not in (reader.fieldnames or [])]
+        if missing:
+            logger.error(
+                f"Not uploaded, because the first line of {csv_path} must have these "
+                f"headings: {', '.join(RIDER_HEADINGS)}. Missing: {', '.join(missing)}"
+            )
+            return False
+        for row in reader:
+            if (row["ZwiftPower ID"] or "").strip() not in rider_ids:
+                logger.warning(
+                    f"Line {reader.line_num} left out. It needs a name, a ZwiftPower "
+                    f"ID and a handicap group from A1 to A3 or B1 to B4: "
+                    f"{row['Name']!r}"
+                )
+    if not rider_ids:
+        logger.error(f"Not uploaded, because there are no riders in {csv_path}")
+        return False
+    return True
+
+
 def upload_riders(bucket: str, riders_file: Path | None = None) -> bool:
     """Convert CSV riders to JSON and upload to S3."""
     from src.config import get_tour_config, load_riders_from_csv
@@ -64,6 +101,8 @@ def upload_riders(bucket: str, riders_file: Path | None = None) -> bool:
 
     logger.info(f"Loading riders from {csv_path}...")
     registry = load_riders_from_csv(csv_path)
+    if not check_riders(csv_path, {r.zwiftpower_id for r in registry.riders}):
+        return False
 
     # Save to local JSON
     local_path = Path("data/riders.json")
