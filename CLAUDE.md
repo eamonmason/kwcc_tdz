@@ -37,12 +37,12 @@ uv run pytest tests/unit/ -v # Run unit tests
 uv run pre-commit run --all-files  # Run all hooks manually
 
 # CDK commands (from infrastructure/ directory)
-AWS_PROFILE=personal cdk list
-AWS_PROFILE=personal cdk synth --all
-AWS_PROFILE=personal cdk deploy <StackName> --require-approval never
+cdk list
+cdk synth --all
+cdk deploy <StackName> --require-approval never
 
 # AWS Lambda invocation
-AWS_PROFILE=personal aws lambda invoke --region eu-west-1 --function-name kwcc-tdz-data-fetcher-prod --payload '{}' /tmp/output.json
+aws lambda invoke --region eu-west-1 --function-name kwcc-tdz-data-fetcher-prod --payload '{}' /tmp/output.json
 ```
 
 ## Project Structure
@@ -278,11 +278,11 @@ Create a JSON list. Only `rider_id` and `raw_time_seconds` are needed for a ride
 ```bash
 # 1. Create JSON file with result data
 # 2. Upload to S3
-AWS_PROFILE=personal aws s3 cp /tmp/manual_result.json \
+aws s3 cp /tmp/manual_result.json \
   s3://kwcc-tdz-2026-data-prod/results/manual/tdz-2027/stage_3_group_B.json
 
 # 3. Trigger processor to regenerate website
-AWS_PROFILE=personal aws lambda invoke --region eu-west-1 \
+aws lambda invoke --region eu-west-1 \
   --function-name kwcc-tdz-results-processor-prod --payload '{}' /tmp/output.json
 ```
 
@@ -364,14 +364,14 @@ The project supports multiple environments via CDK context:
 
 ```bash
 # Production (default)
-AWS_PROFILE=personal cdk synth --all
-AWS_PROFILE=personal cdk diff
-AWS_PROFILE=personal cdk deploy <StackName>
+cdk synth --all
+cdk diff
+cdk deploy <StackName>
 
 # CI environment
-AWS_PROFILE=personal cdk synth --all --context environment=ci
-AWS_PROFILE=personal cdk diff --context environment=ci
-AWS_PROFILE=personal cdk deploy <StackName> --context environment=ci
+cdk synth --all --context environment=ci
+cdk diff --context environment=ci
+cdk deploy <StackName> --context environment=ci
 ```
 
 ### CI Environment Resources
@@ -386,7 +386,7 @@ AWS_PROFILE=personal cdk deploy <StackName> --context environment=ci
 After deploying CI for the first time, sync config files from prod:
 
 ```bash
-AWS_PROFILE=personal aws s3 sync \
+aws s3 sync \
   s3://kwcc-tdz-2026-data-prod/config/ \
   s3://kwcc-tdz-2026-data-ci/config/
 ```
@@ -395,11 +395,11 @@ AWS_PROFILE=personal aws s3 sync \
 
 ```bash
 # Invoke CI data fetcher
-AWS_PROFILE=personal aws lambda invoke --region eu-west-1 \
+aws lambda invoke --region eu-west-1 \
   --function-name kwcc-tdz-data-fetcher-ci --payload '{}' /tmp/ci-output.json
 
 # Invoke CI processor
-AWS_PROFILE=personal aws lambda invoke --region eu-west-1 \
+aws lambda invoke --region eu-west-1 \
   --function-name kwcc-tdz-results-processor-ci --payload '{}' /tmp/ci-output.json
 ```
 
@@ -415,7 +415,7 @@ Workflow runs on push to `main` or `develop`:
 ## Important Notes
 
 - Always use `uv run` prefix for Python commands
-- AWS profile `personal` for local AWS operations
+- Local AWS commands use the default AWS profile, so do not set one
 - CDK uses `uv run python app.py` (configured in `infrastructure/cdk.json`)
 - Lambda architecture: x86_64 (not ARM64)
 - Region: eu-west-1 (Ireland)
