@@ -135,7 +135,7 @@ If you need to retrieve the CDK outputs again:
 
 ```bash
 cd infrastructure
-AWS_PROFILE=personal aws cloudformation describe-stacks \
+aws cloudformation describe-stacks \
   --region eu-west-1 \
   --stack-name KwccTdzProdDataStack \
   --query 'Stacks[0].Outputs'
