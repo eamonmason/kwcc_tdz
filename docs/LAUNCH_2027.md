@@ -15,7 +15,7 @@ Then merge to `main`. GitHub Actions deploys to production.
 The website should ask for the password within 20 minutes. Enter it, and check that the page shows "Starts 4 January 2027". If it says that the password has not been set up, wait 3 minutes for the next run. If it still does, or shows an error, check that the bucket exists and see why the processor failed:
 
 ```bash
-export AWS_PROFILE=personal AWS_REGION=eu-west-1
+export AWS_REGION=eu-west-1
 aws s3 ls s3://kwcc-tdz-2026-website-prod
 aws logs tail /aws/lambda/kwcc-tdz-results-processor-prod --since 1h
 ```
